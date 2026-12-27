@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.0 (2026-12-27)
+
+- USB keyboard at the USB-A socket: writing, sending, choosing chats and contacts, changing pages. German and US layout, dead keys, repetition.
+- New channels can be created in the list of chats, on the display and in the browser: private with a random key, or open by their name.
+- QR code of a channel for the MeshCore app, after creating it and with the button "QR code" in the channel.
+- A channel that already exists on the node is not created a second time.
+
 ## 0.2.1 (2026-12-27)
 
 - First public version. All comments and messages of the scripts in English, MIT licence, pictures and a section about the firmware in the README.

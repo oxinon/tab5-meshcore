@@ -38,6 +38,7 @@
   <div class="mlist" id="m_list"></div>
   <div class="mview">
     <div class="mhead"><button type="button" class="btn btn-ghost btn-sm mback" onclick="MC.close()">Back</button><b id="m_name" data-noi18n></b>
+      <button type="button" class="btn btn-ghost btn-sm" id="m_qr" onclick="SHARE.show(MC.id)" hidden>QR code</button>
       <button type="button" class="btn btn-ghost btn-sm" id="m_del" onclick="MC.del()" hidden>Delete conversation</button></div>
     <div class="mmsgs" id="m_msgs"></div>
     <form class="mfoot" onsubmit="MC.send(); return false"><input id="m_text" autocomplete="off" placeholder="Message" aria-label="Message" disabled>

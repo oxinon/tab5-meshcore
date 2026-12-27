@@ -277,3 +277,84 @@ def test_clock_page_without_connection(loaded):
     assert "No node" in tx and "No messages yet" in tx
     cfg["widgets"]["clock"]["split"] = False
     assert "LATEST MESSAGES" not in render("clock", cfg) and screens.touch("clock", 900, 150, cfg) is False
+
+
+def keys(name, cfg, *ks):
+    r = None
+    for k in ks:
+        r = screens.key(name, k, cfg)
+    return r
+
+
+def test_usb_keyboard_operates_the_pages(loaded, monkeypatch):
+    cfg, m = loaded
+    monkeypatch.setitem(app.usb_keyboard.STATE, "device", "1:2")
+    assert keys("clock", cfg, "F2") == ("goto", "chats") and keys("chats", cfg, "F9") is False
+    ids = m.chat_list()
+    assert keys("chats", cfg, "ENTER") is False and keys("chats", cfg, "DOWN", "DOWN") is True and A.S["sel"] == 1
+    render("chats", cfg)
+    assert keys("chats", cfg, "ENTER") == "full" and A.S["chat"] == ids[1]
+    render("chats", cfg)
+    assert keys("chats", cfg, *"Hallö  du", "WORD", "x", "BACKSPACE") is True and not A.S["typing"]
+    assert A.DRAFTS[ids[1]] == "Hallö  "
+    assert "Hallo  " in render("chats", cfg, False)                                # the dots of the ö are drawn separately
+    assert keys("chats", cfg, "ENTER") is True and len(app.JOBS) == 1 and ids[1] not in A.DRAFTS
+    assert keys("chats", cfg, "ENTER") is True and len(app.JOBS) == 1          # nothing written: nothing sent
+    keys("chats", cfg, "HOME")
+    render("chats", cfg, False)
+    assert keys("chats", cfg, "ESC") == "full" and A.S["chat"] is None
+    A.on_nav("contacts")
+    assert keys("contacts", cfg, *"süd") is True and len(A._found()) == 1
+    render("contacts", cfg)
+    assert keys("contacts", cfg, "ENTER") == "full" and A.S["contact"]
+    assert keys("contacts", cfg, "ENTER") == ("goto", "chats") and A.S["chat"].startswith("d-")
+    A.on_nav("contacts")
+    keys("contacts", cfg, *"zz")
+    assert keys("contacts", cfg, "ESC") is True and A.S["query"] == "" and keys("contacts", cfg, "ESC") is False
+
+
+def test_new_channel_on_the_display(loaded):
+    cfg, m = loaded
+    m.link = None
+    assert "+ Channel" in render("chats", cfg)
+    assert tap("chats", cfg, A.ADD) == "full"
+    tx = render("chats", cfg)
+    assert "New channel" in tx and "Create" in tx and any("random key" in t for t in tx)
+    assert keys("chats", cfg, "ENTER") is True and not app.JOBS                 # no name yet
+    for k in ("w", "e", "g"):
+        key(cfg, k)
+    assert A._new_name() == "Weg"
+    assert tap("chats", cfg, A.N_KINDS[1]) is True and A._new_name() == "#weg"
+    assert any("#weg" in t for t in render("chats", cfg, False))
+    A.S["new"]["name"] = "PUBLIC"
+    assert A._new_name() == "Public"
+    A.S["new"]["name"] = "#Ämter Nord"
+    assert A._new_name() == "#ämter-nord"
+    A.S["new"]["name"] = "ä" * 20
+    assert "The name is too long" in render("chats", cfg, False) and keys("chats", cfg, "ENTER") and not app.JOBS
+    assert keys("chats", cfg, "TAB") is True and A.S["new"]["private"]
+    A.S["new"]["name"] = "Weg"
+    assert key(cfg, "DONE") is True and len(app.JOBS) == 1 and A.S["new"]["busy"]
+    assert key(cfg, "DONE") is True and len(app.JOBS) == 1                      # only once
+    assert keys("chats", cfg, "ESC") == "full" and A.S["new"] is None
+
+
+def test_qr_code_of_a_channel(loaded):
+    cfg, m = loaded
+    c = cid(m, "Familie")
+    A.open_chat(c)
+    assert "QR code" in render("chats", cfg)
+    assert tap("chats", cfg, A.QR_BTN) == "full" and A.S["share"] == c
+    tx = render("chats", cfg)
+    assert "Familie" in tx and (b"K" * 16).hex()[:16] in tx
+    assert render("chats", cfg, False) == []
+    assert tap("chats", cfg, A.SHARE_BACK) == "full" and A.S["share"] is None and A.S["chat"] == c
+    A.open_chat("d-" + fake_node.pubkey(0).hex())
+    assert "QR code" not in render("chats", cfg)
+    st, d = api("POST", "/api/node", {"op": "channel_share", "id": c})
+    assert d["ok"] and d["text"] == "meshcore://channel/add?name=Familie&secret=" + (b"K" * 16).hex()
+    assert len(d["qr"]) == 37 and set("".join(d["qr"])) == {"0", "1"}
+    for bad in ("", "x", "d-" + "0" * 64):
+        assert not api("POST", "/api/node", {"op": "channel_share", "id": bad})[1]["ok"]
+    assert request("POST", "/api/node", "", {"op": "channel_share", "id": c})[0] == 401
+    assert P.channel_link("Küche & Bad+", bytes(16)).startswith("meshcore://channel/add?name=K%C3%BCche%20%26%20Bad%2B&secret=00")

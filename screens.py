@@ -23,6 +23,7 @@ import eth
 import gfx
 import hal
 import perf
+import usb_keyboard
 import live_state
 import ntp_clock
 import app
@@ -467,6 +468,8 @@ def _system(d, cfg, full):
         gfx.kv(d, C2, y + 7 * L, "Login (initial)", "{} / {}".format(auth.user(), pw), CW, disp.AMBER)
     else:
         gfx.kv(d, C2, y + 7 * L, "Login", auth.user(), CW)
+    usb = usb_keyboard.STATE
+    gfx.kv(d, C2, y + 8 * L, "USB keyboard", usb["text"], CW, disp.UP if usb["device"] else disp.FG_DIM)
     yield
     if full:
         ip = lan or net.get("ip")
@@ -521,6 +524,21 @@ def draw_all(d, name, cfg):
     status_bar(d, cfg, name, force=True)
     draw_screen(d, name, cfg)
     nav_bar(d, name)
+
+
+def key(name, k, cfg):
+    """Key of a USB keyboard (usb_keyboard.py). F1, F2 ... change the page; same answers as touch()."""
+    try:
+        if len(k) > 1 and k[0] == "F":
+            lst = active_screens()
+            n = int(k[1:]) - 1
+            return ("goto", lst[n]) if n < len(lst) else False
+        if name == "clock" or name in SYSTEM_TAIL:
+            return False
+        return app_screens.key(name, k)
+    except Exception as e:
+        print("key", name, repr(e))
+        return False
 
 
 def touch(name, x, y, cfg):

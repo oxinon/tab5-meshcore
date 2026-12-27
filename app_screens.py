@@ -15,7 +15,9 @@ import keyboard
 import mesh_proto as P
 import mesh_store
 import ntp_clock
+import qr
 import screens
+import usb_keyboard
 from gfx import CARD
 from mesh_text import draw as put, draw_right, fit, shown, tail, width, wrap
 
@@ -34,7 +36,9 @@ CONFIRM_MS = 5000
 DRAWN = {}
 KB = keyboard.Keyboard()
 S = {"chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
-     "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None}
+     "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
+     "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
+     "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
 _LAYOUT = {}                                # message id -> lines, for the open conversation
@@ -57,13 +61,13 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None)
+    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
 
 def _close_chat():
-    S.update(chat=None, typing=False, scroll=0, ask=None)
+    S.update(chat=None, typing=False, scroll=0, ask=None, share=None)
     _LAYOUT.clear()
 
 
@@ -157,7 +161,7 @@ def draw(d, name, cfg, full=True):
     if full:
         DRAWN.clear()
     # A sub-page was opened or closed by an action: the parts are elsewhere now
-    view = (name, S["chat"], S["contact"])
+    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None)
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
         for i in range(4):
@@ -166,7 +170,7 @@ def draw(d, name, cfg, full=True):
     DRAWN["view"] = view
     KB.layout = app._chat(cfg).get("layout", "de")
     if name == "chats":
-        yield from (_conversation(d, cfg) if S["chat"] else _chats(d, cfg))
+        yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _new_channel(d) if S["new"] else _chats(d, cfg))
     elif name == "contacts":
         yield from (_contact(d, cfg) if S["contact"] else _contacts(d, cfg))
     elif name == "node":
@@ -174,9 +178,11 @@ def draw(d, name, cfg, full=True):
 
 
 def touch(name, x, y, cfg):
-    S["touched"] = hal.ticks_ms()
+    S.update(touched=hal.ticks_ms(), sel=None, c_sel=None)
     if name == "chats":
-        return _touch_conversation(x, y) if S["chat"] else _touch_chats(x, y)
+        if S["share"]:
+            return _touch_share(x, y)
+        return _touch_conversation(x, y) if S["chat"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
     if name == "contacts":
         return _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
     if name == "node":
@@ -328,6 +334,8 @@ def touch_clock(x, y):
 # ---------------------------------------------------------------------
 ROW_H, ROWS = 80, 7
 SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 116, SIDE_W, 96), (SIDE_X, NAV_Y - 74, SIDE_W, 66)]
+ADD = (SIDE_X, NAV_Y - 152, SIDE_W, 66)
+SELECTED = 0x4A4030                         # row chosen with the arrow keys
 
 
 def _preview(cid):
@@ -357,6 +365,7 @@ def _chats(d, cfg):
     _side(d, S["page"], last)
     yield
     _button(d, "all", SIDE[2], "All read", off=not M.unread()[0])
+    _button(d, "add", ADD, "+ Channel", off=not M.online)
     yield
     first = S["page"] * ROWS
     for i in range(ROWS):
@@ -374,22 +383,23 @@ def _chats(d, cfg):
             continue
         text, ts, unread, mention = _preview(cid)
         dm = mesh_store.is_dm(cid)
-        sig = (cid, M.chat_name(cid), text, _when(ts, cfg) if ts else "", unread, mention)
+        sig = (cid, M.chat_name(cid), text, _when(ts, cfg) if ts else "", unread, mention, first + i == S["sel"])
         if not _new(("row", i), sig):
             continue
-        d.rect(16, y, LIST_W, ROW_H - 6, CARD, fill=True)
+        bg = SELECTED if sig[6] else CARD
+        d.rect(16, y, LIST_W, ROW_H - 6, bg, fill=True)
         d.rect(16, y, 6, ROW_H - 6, disp.ACCENT if unread else disp.UP if dm else disp.FG_FAINT, fill=True)
         yield
         xr = 16 + LIST_W - 20
         if sig[3]:
-            draw_right(d, sig[3], xr, y + 8, disp.FG_DIM, "tiny", CARD)
-        put(d, fit(d, shown(sig[1]), "small", LIST_W - 160), 40, y + 7, disp.FG, "small", CARD)
+            draw_right(d, sig[3], xr, y + 8, disp.FG_DIM, "tiny", bg)
+        put(d, fit(d, shown(sig[1]), "small", LIST_W - 160), 40, y + 7, disp.FG, "small", bg)
         yield
         room = LIST_W - 60
         if unread:
             left = gfx.chip(d, xr, y + 34, ("@ " if mention else "") + str(unread), disp.ACCENT)
             room = left - 60
-        put(d, fit(d, text, "small", room), 40, y + 39, disp.FG if unread else disp.FG_DIM, "small", CARD)
+        put(d, fit(d, text, "small", room), 40, y + 39, disp.FG if unread else disp.FG_DIM, "small", bg)
         yield
 
 
@@ -405,6 +415,9 @@ def _touch_chats(x, y):
         if gfx.hit(SIDE[2], x, y, 6):
             M.read_all()
             return True
+        if gfx.hit(ADD, x, y, 6) and M.online:
+            start_new()
+            return "full"
         return False
     i = (y - TOP - 6) // ROW_H
     n = S["page"] * ROWS + i
@@ -422,6 +435,7 @@ HEAD_H = 24
 TEXT_H = 30
 GAP = 10
 BACK = (16, TOP + 6, 120, 54)
+QR_BTN = (SIDE_X - 148, TOP + 6, 136, 54)
 AREA_Y = TOP + 66
 TEXT_W = 840
 
@@ -502,7 +516,8 @@ def _conversation(d, cfg):
         info = (P.TYPES.get(c["type"], "") + ", " + _route(c["hops"])) if c else "unknown sender"
     else:
         info = "Channel"
-    _line(d, "title", 160, TOP + 20, SIDE_X - 190, shown(M.chat_name(cid)), disp.ACCENT,
+        _button(d, "qr", QR_BTN, "QR code", off=M.slot_of(cid) is None)
+    _line(d, "title", 160, TOP + 20, SIDE_X - (190 if dm else 338), shown(M.chat_name(cid)), disp.ACCENT,
           right=info if M.online else shown("not connected"))
     yield
     # messages
@@ -575,19 +590,21 @@ def _input(d, cid):
     DRAWN.pop("extra", None)
     text = DRAFTS.get(cid, "")
     left = M.max_bytes(cid) - len(text.encode())
+    usb = bool(usb_keyboard.STATE["device"]) and not why
     hint = shown(why) if why else "Tap here to write"
-    sig = (y, text, left, hint, S["typing"])
+    focus = S["typing"] or usb
+    sig = (y, text, left, hint, focus)
     w = SIDE_X - 28
     if _new("field", sig):
         d.rect(16, y, w, BTN_H, disp.BLACK, fill=True)
-        d.round_rect(16, y, 16 + w, y + BTN_H, 12, disp.ACCENT if S["typing"] else disp.FG_FAINT)
+        d.round_rect(16, y, 16 + w, y + BTN_H, 12, disp.ACCENT if focus else disp.FG_FAINT)
         d.round_rect(18, y + 2, 14 + w, y + BTN_H - 2, 10, disp.BLACK)
         count = str(left)
         draw_right(d, count, w, y + 18, disp.ALERT_RED if left < 0 else disp.FG_DIM, "tiny")
-        if text or S["typing"]:
+        if text or focus:
             t = tail(d, shown(text), "small", w - 120)
             put(d, t, 36, y + 15, disp.FG)
-            if S["typing"]:
+            if focus:
                 d.rect(38 + width(d, t + "." if t.endswith(" ") else t), y + 14, 2, 30, disp.ACCENT, fill=True)
         else:
             put(d, hint, 36, y + 15, disp.FG_DIM)
@@ -636,6 +653,11 @@ def _touch_conversation(x, y):
     if gfx.hit(BACK, x, y, 6):
         _close_chat()
         return "full"
+    if not mesh_store.is_dm(cid) and gfx.hit(QR_BTN, x, y, 4):
+        if M.slot_of(cid) is None:
+            return False
+        S["share"] = cid
+        return "full"
     if x >= SIDE_X - 10:
         step = _area_h() - 60
         if y < TOP + 63:
@@ -657,6 +679,329 @@ def _touch_conversation(x, y):
                     KB.reset(shift=True)
                     return True
             break
+    return False
+
+
+# ---------------------------------------------------------------------
+# New channel
+# ---------------------------------------------------------------------
+N_FIELD = (16, TOP + 72, SIDE_X - 28, BTN_H)
+N_KINDS = ((16, TOP + 142, 360, 54), (392, TOP + 142, 360, 54))
+N_CREATE = (SIDE_X, TOP + 72, SIDE_W, BTN_H)
+
+
+def start_new():
+    S["new"] = {"name": "", "private": True, "busy": False}
+    S["toast"] = None
+    KB.reset("Create")
+
+
+def _new_name():
+    """Name as it will be created. Open channels: # and small letters, otherwise others would get another key."""
+    n = S["new"]
+    name = n["name"].strip()
+    if n["private"] or not name.lstrip("#"):
+        return name
+    if name.lstrip("#").lower() == "public":
+        return "Public"
+    return "#" + "".join([_small(c) for c in name.lstrip("#").replace(" ", "-")])
+
+
+def _small(c):
+    return {"Ä": "ä", "Ö": "ö", "Ü": "ü"}.get(c) or c.lower()
+
+
+def _new_channel(d):
+    n = S["new"]
+    name = _new_name()
+    ready = bool(name) and len(name.encode()) <= 31 and not n["busy"] and app.M.online
+    _button(d, "back", BACK, "Back")
+    _line(d, "title", 160, TOP + 20, 900, "New channel", disp.ACCENT)
+    yield
+    x, y, w, h = N_FIELD
+    if _new("n_field", n["name"]):
+        d.round_rect(x, y, x + w, y + h, 12, disp.ACCENT)
+        d.round_rect(x + 2, y + 2, x + w - 2, y + h - 2, 10, disp.BLACK)
+        t = tail(d, shown(n["name"]), "small", w - 60)
+        put(d, t or "Name", x + 20, y + 15, disp.FG if t else disp.FG_DIM)
+        cx = x + 22 + (width(d, t + "." if t.endswith(" ") else t) if t else -8)
+        d.rect(cx, y + 14, 2, 30, disp.ACCENT, fill=True)
+        yield
+    _button(d, "n_ok", N_CREATE, "Create", active=ready, off=not ready)
+    _button(d, "n_private", N_KINDS[0], "Private, with QR code", active=n["private"])
+    _button(d, "n_open", N_KINDS[1], "Open, by its name", active=not n["private"])
+    yield
+    if n["private"]:
+        a, b = "Gets a random key. Only those you give the QR code to can read and write.", ""
+    elif name == "Public":
+        a, b = "Public is the world-wide channel of MeshCore, everybody reads it.", ""
+    else:
+        a, b = "Everybody who knows the name can read and write.", "It will be called " + name if name else ""
+    if len(name.encode()) > 31:
+        b = "The name is too long"
+    t = _toast()
+    if n["busy"]:
+        b = "Please wait ..."
+    elif t:
+        b = t[0]
+    _line(d, "n_a", 24, TOP + 212, W - 48, a, disp.FG_DIM)
+    _line(d, "n_b", 24, TOP + 250, W - 48, shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM)
+    yield
+    yield from KB.draw(d, KB_Y, DRAWN)
+    if KB.pressed is not None:
+        KB.pressed = None
+        _refresh(150)
+
+
+def _create():
+    n, M = S["new"], app.M
+    name = _new_name()
+    if n["busy"] or not name or len(name.encode()) > 31 or not M.online:
+        return
+    n["busy"] = True
+    S["toast"] = None
+
+    async def job():
+        ok, text = await M.create_channel(name, "", n["private"])
+        n["busy"] = False
+        if ok and S["new"] is n and M.created:          # nobody has left the page in the meantime
+            S["new"] = None
+            open_chat(M.created)
+            S["share"] = M.created
+        elif not ok:
+            S["toast"] = (shown(text), ok, hal.ticks_add(hal.ticks_ms(), 6000))
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _new_key(key):
+    """Key of the on-screen keyboard."""
+    if key == "DONE":
+        _create()
+    elif key == "CLOSE":
+        S["new"] = None
+        return "full"
+    elif key and not S["new"]["busy"]:
+        S["new"]["name"] = KB.apply(key, S["new"]["name"])[:40]
+    return True
+
+
+def _touch_new(x, y):
+    if y >= KB_Y:
+        return _new_key(KB.touch(x, y, KB_Y))
+    if gfx.hit(BACK, x, y, 6):
+        return _new_key("CLOSE")
+    if gfx.hit(N_CREATE, x, y, 6):
+        _create()
+        return True
+    for i, box in enumerate(N_KINDS):
+        if gfx.hit(box, x, y, 4) and not S["new"]["busy"]:
+            S["new"]["private"] = i == 0
+            return True
+    return False
+
+
+# ---------------------------------------------------------------------
+# QR code of a channel
+# ---------------------------------------------------------------------
+QR_X, QR_Y, QR_SIZE = 32, TOP + 8, 556
+_QR = {"link": None, "rows": None}
+
+
+def _share(d):
+    M = app.M
+    cid = S["share"]
+    link = M.channel_link(cid)
+    if link and _QR["link"] != link:
+        _QR["rows"] = yield from qr.matrix(link.encode())
+        _QR["link"] = link
+    rows = _QR["rows"] if link else ()
+    if _new("qr", link):
+        for k in [k for k in DRAWN if isinstance(k, tuple) and k[0] == "q"]:
+            del DRAWN[k]
+        # Always black on white, whatever the colour scheme: many readers do not take inverted codes
+        d.target.fillRect(QR_X, QR_Y, QR_SIZE, QR_SIZE, 0xFFFFFF if link else 0)
+        yield
+    n = len(rows)
+    if n:
+        c = QR_SIZE // (n + 8)                          # 4 modules of white border on each side
+        x0, y0 = QR_X + (QR_SIZE - n * c) // 2, QR_Y + (QR_SIZE - n * c) // 2
+        for i, r in enumerate(rows):
+            if not _new(("q", i), 1):
+                continue
+            a = 0
+            while a < n:
+                b = a
+                while b < n and r[b]:
+                    b += 1
+                if b > a:
+                    d.target.fillRect(x0 + a * c, y0 + i * c, (b - a) * c, c, 0)
+                a = b + 1
+            yield
+    x = QR_X + QR_SIZE + 40
+    w = W - x - 24
+    _button(d, "back", SHARE_BACK, "Back")
+    name = shown(M.chat_name(cid)) if link else "The channel does not exist any more"
+    _line(d, "title", x, TOP + 100, w, name, disp.ACCENT)
+    yield
+    slot = M.slot_of(cid)
+    key = M.channels[slot]["key"] if link else b""
+    lines = ("Scan this code with the MeshCore app", "to join the channel.", "")
+    if key == P.PUBLIC_KEY or name.startswith("#"):
+        lines += ("The channel is open: everybody who", "knows its name can read it.")
+    else:
+        lines += ("The code contains the key: everybody", "who has it can read and write.")
+    for i, t in enumerate(lines if link else ()):
+        _line(d, ("st", i), x, TOP + 156 + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM)
+        yield
+    if link:
+        _line(d, "k0", x, TOP + 380, w, "Key", disp.FG_DIM)
+        _line(d, "k1", x, TOP + 418, w, P.hexs(key)[:16])
+        _line(d, "k2", x, TOP + 452, w, P.hexs(key)[16:])
+
+
+SHARE_BACK = (QR_X + QR_SIZE + 40, TOP + 14, 120, 54)
+
+
+def _touch_share(x, y):
+    if gfx.hit(SHARE_BACK, x, y, 10):
+        S["share"] = None
+        return "full"
+    return False
+
+
+# ---------------------------------------------------------------------
+# USB keyboard: names of the keys in usb_keyboard.py
+# ---------------------------------------------------------------------
+def _edit(k, text):
+    """Text after a key, None = the key does not write."""
+    if k == "BACKSPACE":
+        return text[:-1]
+    if k == "WORD":
+        cut = text.rstrip().rfind(" ")
+        return text[:cut + 1] if cut >= 0 else ""
+    return text + k if len(k) == 1 else None
+
+
+def _choose(k, sel, n, rows):
+    """Row after an arrow key, None = no such key."""
+    step = {"UP": -1, "DOWN": 1, "PGUP": -rows, "PGDN": rows, "HOME": -n, "END": n}.get(k)
+    if step is None or not n:
+        return None
+    return max(0, min(n - 1, sel + step)) if sel is not None else n - 1 if k == "END" else 0
+
+
+def key(name, k):
+    S["touched"] = hal.ticks_ms()
+    if name == "chats":
+        if S["share"]:
+            if k in ("ESC", "ENTER"):
+                S["share"] = None
+                return "full"
+            return False
+        return _key_conversation(k) if S["chat"] else _key_new(k) if S["new"] else _key_chats(k)
+    if name == "contacts":
+        return _key_contact(k) if S["contact"] else _key_contacts(k)
+    return False
+
+
+def _key_chats(k):
+    ids = app.M.chat_list()
+    n = _choose(k, S["sel"], len(ids), ROWS)
+    if n is not None:
+        S.update(sel=n, page=n // ROWS)
+        return True
+    if k == "ENTER" and S["sel"] is not None and S["sel"] < len(ids):
+        open_chat(ids[S["sel"]])
+        return "full"
+    return False
+
+
+def _key_conversation(k):
+    M = app.M
+    cid = S["chat"]
+    if k == "ESC":
+        if S["ask"] is not None:
+            S["ask"] = None
+            DRAWN.pop("field", None)
+            return True
+        if S["typing"]:
+            S["typing"] = False
+        else:
+            _close_chat()
+        return "full"
+    if k == "ENTER":
+        if S["ask"] is not None:
+            _run(M.resend(cid, S["ask"]), page=False)
+            S["ask"] = None
+            DRAWN.pop("field", None)
+        else:
+            _send(cid)
+        return True
+    page = _area_h() - 60
+    step = {"UP": 60, "DOWN": -60, "PGUP": page, "PGDN": -page, "HOME": 1 << 20, "END": -(1 << 20)}.get(k)
+    if step:
+        S["scroll"] = max(0, S["scroll"] + step)        # the upper end is known when drawing
+        return True
+    text = _edit(k, DRAFTS.get(cid, ""))
+    if text is None or S["ask"] is not None or M.can_write(cid):
+        return False
+    DRAFTS[cid] = text[:400]
+    KB.shift = False
+    return True
+
+
+def _key_new(k):
+    n = S["new"]
+    if k in ("ENTER", "ESC"):
+        return _new_key("DONE" if k == "ENTER" else "CLOSE")
+    if n["busy"]:
+        return False
+    if k == "TAB":
+        n["private"] = not n["private"]
+        return True
+    text = _edit(k, n["name"])
+    if text is None:
+        return False
+    n["name"] = text[:40]
+    KB.shift = False
+    return True
+
+
+def _key_contacts(k):
+    found = _found()
+    n = _choose(k, S["c_sel"], len(found), _c_rows())
+    if n is not None:
+        S.update(c_sel=n, c_page=n // _c_rows())
+        return True
+    if k == "ENTER":
+        n = S["c_sel"] if S["c_sel"] is not None else 0 if S["query"] else None
+        if n is not None and n < len(found):
+            S.update(contact=found[n]["key"], searching=False, sure=None)
+            return "full"
+        return False
+    if k == "ESC":
+        if not S["query"] and not S["searching"]:
+            return False
+        full = S["searching"]
+        S.update(query="", searching=False, c_page=0, c_sel=None)
+        return "full" if full else True
+    text = _edit(k, S["query"])
+    if text is None:
+        return False
+    S.update(query=text[:30], c_page=0, c_sel=None)
+    return True
+
+
+def _key_contact(k):
+    c = app.M.contacts.get(S["contact"])
+    if k == "ESC" or c is None:
+        S.update(contact=None, sure=None)
+        return "full"
+    if k == "ENTER" and c["type"] not in (P.REPEATER, P.SENSOR):
+        open_chat("d-" + c["key"])
+        S.update(contact=None, keep=True)
+        return "goto", "chats"
     return False
 
 
@@ -706,16 +1051,17 @@ def _contacts(d, cfg):
                 yield
             continue
         c = found[n]
-        sig = (c["key"], c["name"], c["type"], _route(c["hops"]), _age(c["seen"]))
+        sig = (c["key"], c["name"], c["type"], _route(c["hops"]), _age(c["seen"]), n == S["c_sel"])
+        bg = SELECTED if sig[5] else CARD
         if not _new(("c", i), sig):
             continue
-        d.rect(16, y, LIST_W, C_ROW - 6, CARD, fill=True)
+        d.rect(16, y, LIST_W, C_ROW - 6, bg, fill=True)
         yield
-        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 560), 40, y + 19, disp.FG, "small", CARD)
-        put(d, P.TYPES.get(c["type"], "?"), 640, y + 19, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", CARD)
+        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 560), 40, y + 19, disp.FG, "small", bg)
+        put(d, P.TYPES.get(c["type"], "?"), 640, y + 19, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", bg)
         yield
-        put(d, sig[3], 790, y + 19, disp.FG_DIM, "small", CARD)
-        draw_right(d, sig[4], 16 + LIST_W - 20, y + 19, disp.FG_DIM, "small", CARD)
+        put(d, sig[3], 790, y + 19, disp.FG_DIM, "small", bg)
+        draw_right(d, sig[4], 16 + LIST_W - 20, y + 19, disp.FG_DIM, "small", bg)
         yield
     if S["searching"]:
         yield from KB.draw(d, KB_Y, DRAWN)

@@ -114,6 +114,13 @@ def set_channel(idx, name, key=None):
     return bytes((32, idx)) + pad(name, 32) + key
 
 
+def channel_link(name, key):
+    """Link for the QR code, as in docs/qr_codes.md of MeshCore."""
+    safe = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+    return "meshcore://channel/add?name={}&secret={}".format(
+        "".join([chr(b) if b in safe else "%{:02X}".format(b) for b in name.encode()]), hexs(key))
+
+
 def pad(text, size):
     """UTF-8, filled up with NUL, never cut off in the middle of a character."""
     return cut(text, size).encode() + bytes(size - len(cut(text, size).encode()))

@@ -12,6 +12,8 @@
 <div class="card">
 <div class="cardhead"><h2>Channels</h2></div>
 <div class="res" style="overflow-x:auto"><table class="data" id="ch_tab"><tbody></tbody></table></div>
+<button class="primary" type="button" onclick="SHARE.create(poll)">New channel</button>
+<div class="hint">Or join a channel whose name and key you know:</div>
 <div class="row">
   <div><label for="ch_name">Name</label><input id="ch_name" maxlength="31" placeholder="#hamburg" autocapitalize="none"></div>
   <div><label for="ch_key">Key (empty = derived from the name)</label><input id="ch_key" maxlength="48" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
@@ -50,7 +52,7 @@
 <div class="row">
   <div><label for="o_names">Further names that count as a mention</label><input id="o_names" maxlength="200"></div>
   <div><label for="o_days">Keep messages (days)</label><input id="o_days" type="number" min="1" max="365"></div>
-  <div><label for="o_layout">Keyboard on the display</label><select id="o_layout"><option value="de">German (QWERTZ)</option><option value="us">US (QWERTY)</option></select></div>
+  <div><label for="o_layout">Keyboard layout (display and USB)</label><select id="o_layout"><option value="de">German (QWERTZ)</option><option value="us">US (QWERTY)</option></select></div>
 </div>
 <div class="hint">The last 100 messages of each chat are kept, not encrypted, in the memory of the Tab5.</div>
 <button class="primary" onclick="saveChat()">Save</button> <span id="o_msg" class="muted"></span>
@@ -67,7 +69,7 @@ function show(d) {
   document.querySelector('#n_tab tbody').innerHTML = rows.filter(r => r[1] || r[1] === 0).map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left;overflow-wrap:anywhere" data-noi18n>' + esc(r[1]) + '</td></tr>').join('');
   if (JSON.stringify(chans) !== JSON.stringify(n.channels)) {
     chans = n.channels;
-    document.querySelector('#ch_tab tbody').innerHTML = chans.map((c, k) => '<tr><td>' + c.slot + '</td><td style="text-align:left"><b data-noi18n>' + esc(c.name) + '</b>' + (c.public ? ' <small>' + esc(t('world-wide public channel')) + '</small>' : '') + '<div id="k' + k + '" data-noi18n style="font-family:monospace;overflow-wrap:anywhere"></div></td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" onclick="showKey(' + k + ')">' + esc(t('Show key')) +
+    document.querySelector('#ch_tab tbody').innerHTML = chans.map((c, k) => '<tr><td>' + c.slot + '</td><td style="text-align:left"><b data-noi18n>' + esc(c.name) + '</b>' + (c.public ? ' <small>' + esc(t('world-wide public channel')) + '</small>' : '') + '<div id="k' + k + '" data-noi18n style="font-family:monospace;overflow-wrap:anywhere"></div></td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" onclick="SHARE.show(chans[' + k + '].id)">' + esc(t('QR code')) + '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="showKey(' + k + ')">' + esc(t('Show key')) +
       '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="delChannel(' + k + ')">' + esc(t('Delete')) + '</button></td></tr>').join('');
   }
   if (!filled && n.state === 'online') { filled = true; $('s_name').value = i.name || ''; $('s_tx').value = i.tx_power; $('s_tx').max = i.max_tx_power; $('s_scope').value = n.scope; }

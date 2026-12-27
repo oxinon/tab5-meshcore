@@ -9,6 +9,7 @@ Actions return (ok, text) and never raise; the texts are translated in the brows
 """
 
 import asyncio
+import hashlib
 import os
 
 import hal
@@ -29,6 +30,11 @@ NO_DM = (P.REPEATER, P.SENSOR)
 NOTES = 30
 
 
+def new_key():
+    """Random channel key (hex). The time of the request is mixed in, in case the random numbers of the chip are weak."""
+    return P.hexs(hashlib.sha256(os.urandom(32) + str(hal.ticks_us()).encode()).digest()[:16])
+
+
 class Mesh:
     def __init__(self, path):
         self.store = mesh_store.Store(path)
@@ -45,6 +51,7 @@ class Mesh:
         self.ver = 0            # counts every change
         self.contacts_ver = 0
         self.on_change = None   # f()
+        self.created = None    # chat id of the channel created last
         self.on_alert = None    # f("dm" | "mention" | "channel")
         self.names = ()         # further names that count as "me"
         self.days = 90
@@ -520,17 +527,22 @@ class Mesh:
         self.changed()
         return True, "Conversation deleted"
 
-    async def create_channel(self, name, key_hex=""):
-        """Without a key it is derived from the name (public by nature); "Public" is the world-wide channel."""
+    def channel_link(self, chat_id):
+        """Link that lets others join the channel (contains its key), "" = no such channel."""
+        slot = self.slot_of(chat_id)
+        return P.channel_link(self.channels[slot]["name"], self.channels[slot]["key"]) if slot is not None else ""
+
+    async def create_channel(self, name, key_hex="", private=False):
+        """Without a key it is derived from the name (public by nature); "Public" is the world-wide channel.
+        private: with a random key. -> (ok, text); created is the id of the new chat."""
+        self.created = None
         name = clean(name)
         if not name or len(name.encode()) > 31:
             return False, "The name must have 1 to 31 characters"
         key = None
-        key_hex = "".join(ch for ch in key_hex if ch not in " -:")
+        key_hex = new_key() if private else "".join(ch for ch in key_hex if ch not in " -:")
         if name.lstrip("#").lower() == "public" and not key_hex:
             key = P.PUBLIC_KEY
-            if any(c["key"] == key for c in self.channels.values()):
-                return False, "The public channel already exists"
             name = "Public"
         elif key_hex:
             try:
@@ -541,6 +553,10 @@ class Mesh:
                 return False, "The key must have 32 characters (0-9, a-f)"
             if name.startswith("#"):
                 return False, "Names with # always use the key derived from the name"
+        else:
+            key = P.name_key(name)
+        if any(c["key"] == key for c in self.channels.values()):
+            return False, "The public channel already exists" if key == P.PUBLIC_KEY else "This channel already exists"
         try:
             for idx in range(self.info.get("max_channels") or 40):      # ask the node: the list may be out of date
                 d = await self._command(P.get_channel(idx), (P.CHANNEL_INFO, P.ERR))
@@ -550,6 +566,7 @@ class Mesh:
                 return False, "All channel slots of the node are in use"
             await self._command(P.set_channel(idx, name, key))
             await self._load_channels()
+            self.created = (self.channels.get(idx) or {}).get("chat")
         except LinkError as e:
             return False, str(e)
         return True, "Channel created"

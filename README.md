@@ -6,7 +6,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 | | |
 |---|---|
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
-| ![Contacts](docs/contacts.png) | ![Node](docs/node.png) |
+| ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
 
 (Pictures from the simulated node, all names are made up.)
 
@@ -19,6 +19,9 @@ official one of MeshCore or M5Stack.
 - **Chats:** all channels of the node and direct messages, unread counter, mentions, history (last 100 messages per chat).
 - **Writing:** keyboard on the display (German or US layout, with ä ö ü ß) or in the browser. Direct messages show whether they were
   delivered, by which route and how fast; what was not confirmed can be sent again. Tap a channel message to answer its sender.
+- **USB keyboard:** plug it into the USB-A socket and write, see below.
+- **Channels:** create a channel in the list of chats, private with a random key or open by its name. The QR code to join it with the MeshCore
+  app is shown afterwards and at any time with the button "QR code" in the channel. It contains the key of the channel.
 - **Contacts:** search, filter by type, start a conversation, reset the route, delete.
 - **Node:** battery, radio settings, adverts, trace, restart. In the browser also: create and delete channels, name, TX power, region,
   command line of the node (firmware 1.18 or later).
@@ -33,6 +36,23 @@ official one of MeshCore or M5Stack.
 - Messages are stored **without encryption** on the Tab5 (`/flash/messages.jsonl`).
 - The fonts of the display have no emojis and only draw umlauts by a trick; common emojis become `:)` or `(+1)`, others `(*)`.
   The web interface shows everything.
+
+## USB keyboard
+
+A simple keyboard (or the receiver of a wireless one) works directly at the USB-A socket, not behind a USB hub. Some gaming keyboards and
+keyboards with a built-in hub do not. The page System shows whether a keyboard was found. The layout (German or US) is set on the page
+Node in the browser, together with that of the on-screen keyboard.
+
+| Key | Effect |
+|---|---|
+| F1 to F5 | Clock, Chats, Contacts, Node, System |
+| Arrows, Page up/down | choose a chat or contact; scroll in a conversation |
+| Enter | open, send, create |
+| Esc | back |
+| Ctrl + Backspace | delete a word |
+| Tab | private or open, for a new channel |
+
+In a conversation and in the search for contacts simply start typing.
 
 ## Firmware
 

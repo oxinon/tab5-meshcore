@@ -84,6 +84,17 @@ async def main():
     for page in screens.active_screens():
         draw(page)
         print(page, "ok")
+    # new private channel on the display, then its QR code; keys of a USB keyboard
+    A.on_nav("chats")
+    A.start_new()
+    draw("chats")
+    for k in ("G", "r", "ü", "n", "ENTER"):
+        assert screens.key("chats", k, cfg) is True, k
+    await until(lambda: A.S["share"])
+    draw("chats")
+    assert m.chat_name(A.S["chat"]) == "Grün" and len(A._QR["rows"]) == 37
+    assert screens.key("chats", "ESC", cfg) == "full" and screens.key("chats", "ESC", cfg) == "full"
+    assert b'"qr"' in await api("POST", "/api/node", ('{"op": "channel_share", "id": "%s"}' % ids["#test"]).encode())
     A.open_chat(ids["#test"], True)
     draw("chats")
     press("h", "ö", "SIGNS", "€", "SIGNS", " ", "x", "WORD", "DONE")

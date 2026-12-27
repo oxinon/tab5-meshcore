@@ -55,9 +55,13 @@ if hasattr(_time, "ticks_ms"):
     ticks_ms = _time.ticks_ms
     ticks_diff = _time.ticks_diff
     ticks_add = _time.ticks_add
+    ticks_us = _time.ticks_us
 else:  # CPython (PC)
     def ticks_ms():
         return int(_time.monotonic() * 1000)
+
+    def ticks_us():
+        return _time.monotonic_ns() // 1000
 
     def ticks_diff(a, b):
         return a - b

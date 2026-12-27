@@ -17,13 +17,15 @@ import mesh
 import mesh_proto
 import mesh_store
 import mesh_text
+import qr
+import usb_keyboard
 
 DEFAULT_CONFIG = {
     "node": {"host": "", "port": 5000},     # MeshCore node with WiFi companion firmware; empty = off
     "chat": {"beep_dm": True, "beep_mention": True, "beep_channel": False,
              "names": "",                   # further names that count as a mention, separated by commas
              "days": 90,                    # older messages are deleted
-             "layout": "de"},               # keyboard on the display: de | us
+             "layout": "de"},               # keyboard on the display and at the USB socket: de | us
 }
 FREE_KEYS = ()
 SECRET_KEYS = ()
@@ -35,7 +37,7 @@ PAGE = 50                                   # messages or contacts per answer
 LAYOUTS = ("de", "us")
 
 PAGES = [
-    {"key": "CHAT", "path": "/", "aliases": ("/index.html",), "file": "chat.html", "assets": ("chat.js",),
+    {"key": "CHAT", "path": "/", "aliases": ("/index.html",), "file": "chat.html", "assets": ("chat.js", "share.js"),
      "title": "Messages", "sub": "Channels and direct messages", "menu_sub": "Channels and direct messages",
      "icon": '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8.5l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6.5'
              'A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8M8 12.5h5"/>'},
@@ -43,7 +45,7 @@ PAGES = [
      "title": "Contacts", "sub": "Devices the node has heard", "menu_sub": "Devices the node has heard",
      "icon": '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.6 2.7-5.5 5.5-5.5s4.9 1.9 5.5 5.5"/>'
              '<path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2 .7 3.2 2.4 3.5 5.1"/>'},
-    {"key": "NODE", "path": "/node", "file": "node.html",
+    {"key": "NODE", "path": "/node", "file": "node.html", "assets": ("share.js",),
      "title": "Node", "sub": "Connection, channels and settings of the node", "menu_sub": "Connection and channels",
      "icon": '<path d="M12 10v10.5M8.5 20.5h7"/><circle cx="12" cy="8" r="1.8"/><path d="M8 12a5.6 5.6 0 0 1 0-8M16 4a5.6 5.6 0 0 1 0 8'
              'M5.3 14.5a9.2 9.2 0 0 1 0-13M18.7 1.5a9.2 9.2 0 0 1 0 13"/>'},
@@ -107,7 +109,7 @@ async def _jobs():
 
 
 def tasks(cfg):
-    return [M.run(), M.keep(), _jobs()]
+    return [M.run(), M.keep(), _jobs(), usb_keyboard.task()]
 
 
 # ---------------------------------------------------------------------
@@ -267,7 +269,7 @@ async def _node_action(d):
     if op == "cli":
         return await M.cli(str(d.get("command") or ""))
     if op == "channel_add":
-        return await M.create_channel(str(d.get("name") or ""), str(d.get("key") or ""))
+        return await M.create_channel(str(d.get("name") or ""), str(d.get("key") or ""), bool(d.get("private")))
     if op in ("channel_delete", "channel_key"):
         slot = d.get("slot")
         c = M.channels.get(slot) if isinstance(slot, int) else None
@@ -332,6 +334,9 @@ async def route(method, route, q, body, writer, headers):
         await _save(d, writer, ws)
         return True
     cid = str(d.get("id") or "")
+    if route == "/api/node" and d.get("op") == "channel_share":
+        await _share(cid, writer, ws)
+        return True
     if route == "/api/send":
         r = await M.send(cid, str(d.get("text") or ""))
     elif route == "/api/resend":
@@ -346,8 +351,28 @@ async def route(method, route, q, body, writer, headers):
         r = await _node_action(d)
     # Answers of the node and keys must reach the browser unchanged: "msg" is translated there, "text" is not
     raw = r[0] and d.get("op") in ("cli", "channel_key")
-    await ws.json_response(writer, {"ok": r[0], "text" if raw else "msg": r[1]})
+    out = {"ok": r[0], "text" if raw else "msg": r[1]}
+    if r[0] and d.get("op") == "channel_add":
+        out["id"] = M.created
+    await ws.json_response(writer, out)
     return True
+
+
+async def _share(cid, writer, ws):
+    """Link of a channel (with its key) and the QR code, one string of 0 and 1 per row."""
+    link = M.channel_link(cid)
+    if not link:
+        await ws.json_response(writer, {"ok": False, "msg": "The channel does not exist any more"})
+        return
+    g = qr.matrix(link.encode())
+    while True:
+        try:
+            next(g)
+        except StopIteration as e:
+            rows = e.value
+            break
+        await hal.sleep_ms(0)
+    await ws.json_response(writer, {"ok": True, "name": M.chat_name(cid), "text": link, "qr": ["".join([chr(48 + b) for b in r]) for r in rows]})
 
 
 async def _save(d, writer, ws):

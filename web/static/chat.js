@@ -11,7 +11,11 @@ const MC = {
       else if (e.target.closest('[data-more]')) MC.older();
       else if (n) { $('m_text').value = '@[' + n.dataset.name + '] ' + $('m_text').value; $('m_text').focus(); MC.count(); }
     });
-    $('m_list').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) MC.open(b.dataset.id); });
+    $('m_list').addEventListener('click', e => {
+      const b = e.target.closest('[data-id]');
+      if (b) MC.open(b.dataset.id);
+      else if (e.target.closest('[data-new]')) SHARE.create(async id => { MC.ver = null; await MC.poll(); if (id) MC.open(id); });
+    });
     const want = new URLSearchParams(location.search).get('chat');
     if (want) await MC.open(want);
     MC.loop();
@@ -32,7 +36,7 @@ const MC = {
     return a.toDateString() === now.toDateString() ? h : a.toLocaleDateString(LOCALE, {day: '2-digit', month: '2-digit'}) + ' ' + h;
   },
   list() {
-    let html = '', dm = null;
+    let html = '<button type="button" data-new="1">+ ' + esc(t('New channel')) + '</button>', dm = null;
     for (const c of MC.chats) {
       if (c.dm !== dm) { dm = c.dm; html += '<div class="mgroup">' + esc(t(dm ? 'Direct messages' : 'Channels')) + '</div>'; }
       const l = c.last;
@@ -40,7 +44,7 @@ const MC = {
         (c.unread ? '<span class="n" data-noi18n>' + (c.mention ? '@ ' : '') + c.unread + '</span>' : '') + '</span><span class="l2"><span data-noi18n>' +
         (l ? (l.own ? esc(t('Me')) + ': ' : '') + esc(l.text) : '') + '</span><small data-noi18n>' + (l ? MC.time(l.ts) : '') + '</small></span></button>';
     }
-    $('m_list').innerHTML = html || '<div class="hint">' + esc(t('No channels yet.')) + '</div>';
+    $('m_list').innerHTML = html + (MC.chats.length ? '' : '<div class="hint">' + esc(t('No channels yet.')) + '</div>');
   },
   async open(id) {
     MC.id = id; MC.msgs = []; $('m_text').value = ''; $('m_msg').textContent = '';
@@ -56,6 +60,7 @@ const MC = {
     MC.msgs = old.concat(d.messages); MC.max = d.max;
     $('m_name').textContent = d.name;
     $('m_del').hidden = !id.startsWith('d-') || !d.messages.length;
+    $('m_qr').hidden = id.startsWith('d-');
     $('m_text').disabled = !!d.blocked; $('m_text').placeholder = d.blocked ? trServer(d.blocked) : t('Message');
     MC.show(bottom); MC.count();
     const c = MC.chats.find(x => x.id === id);
@@ -108,6 +113,6 @@ const MC = {
   async del() {
     if (!confirm(t('Delete this conversation on the Tab5? The contact stays.'))) return;
     const r = await postJSON('/api/node', {op: 'chat_delete', id: MC.id});
-    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = true; $('m_text').disabled = true; $('mc').classList.remove('open'); MC.count(); MC.poll(); }
+    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = $('m_qr').hidden = true; $('m_text').disabled = true; $('mc').classList.remove('open'); MC.count(); MC.poll(); }
   }
 };

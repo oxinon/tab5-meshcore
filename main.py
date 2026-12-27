@@ -42,6 +42,7 @@ import perf
 import lan_guard
 import diag
 import screens
+import usb_keyboard
 import app
 import app_info
 
@@ -330,6 +331,22 @@ async def display_task(d, cfg):
             d.clear(disp.BLACK)
             await show()
             last_draw = now
+
+        if usb_keyboard.KEYS:
+            # All waiting keys at once, then draw: fast typing must not wait for the display
+            r = False
+            while usb_keyboard.KEYS and not isinstance(r, tuple):
+                k = screens.key(name, usb_keyboard.KEYS.pop(0), cfg)
+                r = k if k == "full" or isinstance(k, tuple) else r or bool(k)
+            if r:
+                manual = True
+                if isinstance(r, tuple):
+                    screens.on_nav(r[1])
+                    await show(r[1])
+                else:
+                    await show(full=(r == "full"))
+                last_switch = last_draw = time.ticks_ms()
+            continue
 
         if TAPS:
             x, y = TAPS.pop(0)

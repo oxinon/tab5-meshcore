@@ -44,6 +44,28 @@ async def flow(c, g, node, dialogs):
     await g.wait_for_function("/v1.19.0/.test(document.querySelector('#cli_out').textContent)")      # not "1,19"
     await g.click("button[onclick*='trace']")
     await g.wait_for_function("/Trace: a2/.test(document.querySelector('#a_msg').textContent)")
+    # new private channel with its QR code
+    await g.goto(B + "/")
+    await g.click("[data-new]")
+    await g.fill("#sh_name", "Grillen & Chillen")
+    await shot("new_channel")
+    await g.click("#sh_ok")
+    await g.wait_for_selector("#sh_qr")
+    slot, (name, chan_key) = [(s, x) for s, x in node.channels.items() if x[0] == "Grillen & Chillen"][0]
+    assert await g.inner_text("#sh_link") == "meshcore://channel/add?name=Grillen%20%26%20Chillen&secret=" + chan_key.hex()
+    assert chan_key != fake_node.name_key(name)
+    await shot("qr")
+    await g.click("dialog button.primary")
+    await g.click("#m_list button:has-text('Public')")
+    await g.click("#m_qr")
+    await g.wait_for_function("/name=Public&secret=8b3387e9c5cdea6ac9e5edbaa115cd72$/.test(document.querySelector('#sh_link')?.textContent)")
+    await g.click("dialog button.primary")
+    await g.click("[data-new]")
+    await g.fill("#sh_name", "Test")
+    await g.check("#sh_open")
+    await g.click("#sh_ok")
+    await g.wait_for_function("/gibt es schon/.test(document.querySelector('#sh_msg').textContent)")
+    del node.channels[slot]
     # messages
     await g.goto(B + "/")
     await g.click("#m_list button:has-text('Public')")

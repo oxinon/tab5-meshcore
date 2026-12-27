@@ -51,6 +51,14 @@ async def main():
     shot("2_chats", "chats")
     A.open_chat(ids["#test"])
     shot("3_channel", "chats")
+    A.on_nav("chats")
+    A.start_new()
+    A.S["new"]["name"] = "Familie"
+    shot("11_new_channel", "chats")
+    A.S["new"] = None
+    A.open_chat(ids["Familie"])
+    A.S["share"] = ids["Familie"]
+    shot("12_qr", "chats")
     node.ack_after = None
     await m.send(ids["Alice"], "Ja, seit heute früh läuft es. Schöne Größe!")
     await asyncio.sleep(0.8)
