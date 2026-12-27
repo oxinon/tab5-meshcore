@@ -55,7 +55,7 @@ async def main():
     A.start_new()
     A.S["new"]["name"] = "Familie"
     shot("11_new_channel", "chats")
-    A.S["scan"] = {"state": "run", "name": "", "key": b"", "text": ""}
+    A.S["scan"] = {"what": "channel", "kind": 0, "state": "run", "name": "", "key": b"", "text": ""}
     shot("13_scan", "chats")
     A.S["scan"].update(state="found", name="Grüne Küche", key=bytes(range(16)))
     shot("14_scan_found", "chats", False)
@@ -76,6 +76,9 @@ async def main():
     shot("5_signs", "chats", False)
     A.on_nav("contacts")
     shot("6_contacts", "contacts")
+    A.S["share"] = "me"
+    shot("15_me", "contacts")
+    A.S["share"] = None
     A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"].startswith("J"))
     shot("7_contact", "contacts")
     A.on_nav("node")

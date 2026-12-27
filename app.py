@@ -41,7 +41,7 @@ PAGES = [
      "title": "Messages", "sub": "Channels and direct messages", "menu_sub": "Channels and direct messages",
      "icon": '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8.5l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6.5'
              'A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8M8 12.5h5"/>'},
-    {"key": "CONTACTS", "path": "/contacts", "file": "contacts.html",
+    {"key": "CONTACTS", "path": "/contacts", "file": "contacts.html", "assets": ("share.js",),
      "title": "Contacts", "sub": "Devices the node has heard", "menu_sub": "Devices the node has heard",
      "icon": '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.6 2.7-5.5 5.5-5.5s4.9 1.9 5.5 5.5"/>'
              '<path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2 .7 3.2 2.4 3.5 5.1"/>'},
@@ -276,6 +276,12 @@ async def _node_action(d):
         if c is None or c["chat"] != d.get("id"):           # the list in the browser may be out of date
             return False, "The channel does not exist any more"
         return (True, mesh_proto.hexs(c["key"])) if op == "channel_key" else await M.delete_channel(slot)
+    if op == "contact_add":
+        try:
+            kind, name, key = mesh_proto.parse_link(str(d.get("link") or ""))
+        except ValueError as e:
+            return False, str(e)
+        return await M.add_contact(kind, name, mesh_proto.hexs(key)) if kind else (False, "This is a channel, not a contact")
     if op in ("contact_delete", "contact_path"):
         key = str(d.get("key") or "")
         if key not in M.contacts:
@@ -335,7 +341,10 @@ async def route(method, route, q, body, writer, headers):
         return True
     cid = str(d.get("id") or "")
     if route == "/api/node" and d.get("op") == "channel_share":
-        await _share(cid, writer, ws)
+        await _share(M.chat_name(cid), M.channel_link(cid), "The channel does not exist any more", writer, ws)
+        return True
+    if route == "/api/node" and d.get("op") == "contact_share":
+        await _share(M.info.get("name") or "", M.own_link(), "not connected to the node", writer, ws)
         return True
     if route == "/api/send":
         r = await M.send(cid, str(d.get("text") or ""))
@@ -358,11 +367,10 @@ async def route(method, route, q, body, writer, headers):
     return True
 
 
-async def _share(cid, writer, ws):
-    """Link of a channel (with its key) and the QR code, one string of 0 and 1 per row."""
-    link = M.channel_link(cid)
+async def _share(name, link, missing, writer, ws):
+    """Link of a channel (with its key) or of the own contact and the QR code, one string of 0 and 1 per row."""
     if not link:
-        await ws.json_response(writer, {"ok": False, "msg": "The channel does not exist any more"})
+        await ws.json_response(writer, {"ok": False, "msg": missing})
         return
     g = qr.matrix(link.encode())
     while True:
@@ -372,7 +380,7 @@ async def _share(cid, writer, ws):
             rows = e.value
             break
         await hal.sleep_ms(0)
-    await ws.json_response(writer, {"ok": True, "name": M.chat_name(cid), "text": link, "qr": ["".join([chr(48 + b) for b in r]) for r in rows]})
+    await ws.json_response(writer, {"ok": True, "name": name, "text": link, "qr": ["".join([chr(48 + b) for b in r]) for r in rows]})
 
 
 async def _save(d, writer, ws):

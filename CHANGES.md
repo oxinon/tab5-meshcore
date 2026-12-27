@@ -1,5 +1,11 @@
 # Changes
 
+## 0.5.0 (2026-12-27)
+
+- Contacts can be added by their QR code: page Contacts, "+ Contact" reads it with the camera; in the browser with the link of the contact.
+- "My QR" on the page Contacts shows the own contact as a QR code for the MeshCore app, "My QR code" in the browser.
+- QR codes up to 213 bytes, for names with many umlauts or emoji.
+
 ## 0.4.0 (2026-12-27)
 
 - Join a channel by its QR code: "+ Channel", then "Scan a QR code" reads it with the camera of the Tab5. The name is shown first, the channel is

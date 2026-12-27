@@ -38,11 +38,12 @@ CONFIRM_MS = 5000
 
 DRAWN = {}
 KB = keyboard.Keyboard()
-S = {"scan": None,                          # reading a QR code: {"state": run | found | busy | end, "name", "key", "text"}
+S = {"scan": None,                          # reading a QR code: {"what": channel | contact, "state": run | found | busy | end,
+                                            #   "kind", "name", "key", "text"}
      "chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
      "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
-     "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code
+     "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code, "me" = own contact
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
 _LAYOUT = {}                                # message id -> lines, for the open conversation
@@ -176,7 +177,7 @@ def draw(d, name, cfg, full=True):
     if name == "chats":
         yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _scan(d) if S["scan"] else _new_channel(d) if S["new"] else _chats(d, cfg))
     elif name == "contacts":
-        yield from (_contact(d, cfg) if S["contact"] else _contacts(d, cfg))
+        yield from (_share(d) if S["share"] else _scan(d) if S["scan"] else _contact(d, cfg) if S["contact"] else _contacts(d, cfg))
     elif name == "node":
         yield from _node(d, cfg)
 
@@ -188,7 +189,7 @@ def touch(name, x, y, cfg):
             return _touch_share(x, y)
         return _touch_conversation(x, y) if S["chat"] else _touch_scan(x, y) if S["scan"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
     if name == "contacts":
-        return _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
+        return _touch_share(x, y) if S["share"] else _touch_scan(x, y) if S["scan"] else _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
     if name == "node":
         return _touch_node(x, y)
     return False
@@ -840,15 +841,15 @@ def _touch_new(x, y):
 
 
 # ---------------------------------------------------------------------
-# Join a channel: read its QR code with the camera
+# Add a channel or a contact: read the QR code with the camera
 # ---------------------------------------------------------------------
 SCAN_X, SCAN_Y = 32, TOP + 46
 SCAN_TX = SCAN_X + scanner.W + 40
 SCAN_ADD, SCAN_AGAIN = (SCAN_TX, TOP + 380, 240, 66), (SCAN_TX + 256, TOP + 380, 240, 66)
 
 
-def start_scan():
-    s = S["scan"] = {"state": "run", "name": "", "key": b"", "text": ""}
+def start_scan(what="channel"):
+    s = S["scan"] = {"what": what, "state": "run", "kind": 0, "name": "", "key": b"", "text": ""}
     S["toast"] = None
 
     def alive():
@@ -859,7 +860,11 @@ def start_scan():
 
     def found(text):
         try:
-            s["name"], s["key"] = P.parse_link(text)
+            s["kind"], s["name"], s["key"] = P.parse_link(text)
+            if s["kind"] and what == "channel":
+                raise ValueError("This is a contact: please add it on the page Contacts")
+            if not s["kind"] and what == "contact":
+                raise ValueError("This is a channel: please add it on the page Chats")
         except ValueError as e:                     # another code: say so and go on
             if s["text"] != str(e):
                 s["text"] = str(e)
@@ -885,13 +890,13 @@ def _scan(d):
     DRAWN["scan_box"] = 1                           # from now on the camera may draw there
     yield
     w = W - SCAN_TX - 24
-    _line(d, "title", SCAN_TX, TOP + 132, w, "Channel found" if found else "Scan a QR code", disp.ACCENT)
+    _line(d, "title", SCAN_TX, TOP + 132, w, ("Channel found" if s["what"] == "channel" else P.TYPES[s["kind"]] + " found") if found else "Scan a QR code", disp.ACCENT)
     if found:
         key = s["key"]
         a, b = shown(s["name"]), "Key " + P.hexs(key)[:8] + " ..."
         note = "Please wait ..." if s["state"] == "busy" else "" if M.online else "not connected to the node"
     else:
-        a, b = ("Hold the code of the channel in front of the", "camera, completely in the picture.") if run else ("The camera is off.", "")
+        a, b = ("Hold the code of the {} in front of the".format(s["what"]), "camera, completely in the picture.") if run else ("The camera is off.", "")
         note = s["text"]
     t = _toast()
     _line(d, "s_a", SCAN_TX, TOP + 188, w, a)
@@ -900,7 +905,7 @@ def _scan(d):
     yield
     if found:
         off = s["state"] == "busy" or not M.online
-        _button(d, "s_add", SCAN_ADD, "Add channel", active=not off, off=off)
+        _button(d, "s_add", SCAN_ADD, "Add " + s["what"], active=not off, off=off)
     elif _new("s_add", None):
         d.clear_rect(*SCAN_ADD)
     if not run:
@@ -919,6 +924,15 @@ def _join():
     name, key = s["name"], s["key"]
 
     async def job():
+        if s["what"] == "contact":
+            ok, text = await M.add_contact(s["kind"], name, P.hexs(key))
+            s["state"] = "found"
+            if ok and S["scan"] is s:
+                S.update(scan=None, contact=P.hexs(key), sure=None)
+            else:
+                S["toast"] = (shown(text), ok, hal.ticks_add(hal.ticks_ms(), 6000))
+            _refresh()
+            return
         ok, text = await M.create_channel(name, P.hexs(key))
         s["state"] = "found"
         if ok and S["scan"] is s and M.created:
@@ -939,7 +953,7 @@ def _key_scan(k):
         _join()
         return True
     if k == "ENTER" and s["state"] == "end":
-        start_scan()
+        start_scan(s["what"])
         return "full"
     return False
 
@@ -952,13 +966,13 @@ def _touch_scan(x, y):
         _join()
         return True
     if gfx.hit(SCAN_AGAIN, x, y, 6) and s["state"] in ("found", "end"):
-        start_scan()
+        start_scan(s["what"])
         return "full"
     return False
 
 
 # ---------------------------------------------------------------------
-# QR code of a channel
+# QR code of a channel or of the own contact
 # ---------------------------------------------------------------------
 QR_X, QR_Y, QR_SIZE = 32, TOP + 8, 556
 _QR = {"link": None, "rows": None}
@@ -967,7 +981,8 @@ _QR = {"link": None, "rows": None}
 def _share(d):
     M = app.M
     cid = S["share"]
-    link = M.channel_link(cid)
+    me = cid == "me"
+    link = M.own_link() if me else M.channel_link(cid)
     if link and _QR["link"] != link:
         _QR["rows"] = yield from qr.matrix(link.encode())
         _QR["link"] = link
@@ -997,13 +1012,21 @@ def _share(d):
     x = QR_X + QR_SIZE + 40
     w = W - x - 24
     _button(d, "back", SHARE_BACK, "Back")
-    name = shown(M.chat_name(cid)) if link else "The channel does not exist any more"
+    if me:
+        name = shown(M.info["name"]) if link else shown("not connected to the node")
+    else:
+        name = shown(M.chat_name(cid)) if link else "The channel does not exist any more"
     _line(d, "title", x, TOP + 100, w, name, disp.ACCENT)
     yield
-    slot = M.slot_of(cid)
-    key = M.channels[slot]["key"] if link else b""
-    lines = ("Scan this code with the MeshCore app", "to join the channel.", "")
-    if key == P.PUBLIC_KEY or name.startswith("#"):
+    if me:
+        key = P.unhex(M.info["key"]) if link else b""
+    else:
+        slot = M.slot_of(cid)
+        key = M.channels[slot]["key"] if link else b""
+    lines = ("Scan this code with the MeshCore app", "to add me as a contact." if me else "to join the channel.", "")
+    if me:
+        lines += ("It contains the name and the public", "key of this node, nothing secret.")
+    elif key == P.PUBLIC_KEY or name.startswith("#"):
         lines += ("The channel is open: everybody who", "knows its name can read it.")
     else:
         lines += ("The code contains the key: everybody", "who has it can read and write.")
@@ -1011,9 +1034,9 @@ def _share(d):
         _line(d, ("st", i), x, TOP + 156 + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM)
         yield
     if link:
-        _line(d, "k0", x, TOP + 380, w, "Key", disp.FG_DIM)
-        _line(d, "k1", x, TOP + 418, w, P.hexs(key)[:16])
-        _line(d, "k2", x, TOP + 452, w, P.hexs(key)[16:])
+        _line(d, "k0", x, TOP + 380, w, "Public key" if me else "Key", disp.FG_DIM)
+        for i in range(0, len(key), 8):
+            _line(d, ("k", i), x, TOP + 418 + i // 8 * 34, w, P.hexs(key[i:i + 8]))
 
 
 SHARE_BACK = (QR_X + QR_SIZE + 40, TOP + 14, 120, 54)
@@ -1049,13 +1072,16 @@ def _choose(k, sel, n, rows):
 
 def key(name, k):
     S["touched"] = hal.ticks_ms()
-    if name == "chats":
+    if name in ("chats", "contacts"):
         if S["share"]:
             if k in ("ESC", "ENTER"):
                 S["share"] = None
                 return "full"
             return False
-        return _key_conversation(k) if S["chat"] else _key_scan(k) if S["scan"] else _key_new(k) if S["new"] else _key_chats(k)
+        if S["scan"]:
+            return _key_scan(k)
+    if name == "chats":
+        return _key_conversation(k) if S["chat"] else _key_new(k) if S["new"] else _key_chats(k)
     if name == "contacts":
         return _key_contact(k) if S["contact"] else _key_contacts(k)
     return False
@@ -1167,6 +1193,7 @@ def _key_contact(k):
 FILTERS = (("All", None), ("Chats", P.CHAT), ("Repeaters", P.REPEATER), ("Rooms", P.ROOM), ("Sensors", P.SENSOR))
 C_Y = TOP + 72
 C_ROW = 72
+C_ADD, C_ME = (SIDE_X, NAV_Y - 152, SIDE_W, 66), (SIDE_X, NAV_Y - 74, SIDE_W, 66)
 
 
 def _c_rows():
@@ -1193,6 +1220,9 @@ def _contacts(d, cfg):
     last = _pages(len(found), rows, "c_page")
     _side(d, S["c_page"], last)
     _line(d, "count", SIDE_X, TOP + 256, SIDE_W, "{}".format(len(found)), disp.FG_DIM)
+    if not S["searching"]:
+        _button(d, "c_add", C_ADD, "+ Contact", off=not M.online or scanner.camera is None)
+        _button(d, "c_me", C_ME, "My QR", off=not M.info.get("key"))
     yield
     for i in range(rows):
         y = C_Y + i * C_ROW
@@ -1255,6 +1285,12 @@ def _touch_contacts(x, y):
                 S["c_page"] += step
                 _pages(len(_found()), _c_rows(), "c_page")
                 return True
+        if gfx.hit(C_ADD, x, y, 4) and app.M.online and scanner.camera:
+            start_scan("contact")
+            return "full"
+        if gfx.hit(C_ME, x, y, 4) and app.M.info.get("key"):
+            S["share"] = "me"
+            return "full"
         return False
     i = (y - C_Y) // C_ROW
     found = _found()

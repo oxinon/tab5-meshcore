@@ -8,19 +8,21 @@ import pytest
 import app
 import app_screens as A
 import mesh_proto as P
+import qr
 import scanner
 from fake_camera import Camera
-from test_app import cid, keys, loaded, render, tap  # noqa: F401
+from helpers import request
+from test_app import api, cid, keys, loaded, render, tap  # noqa: F401
 
 KEY = bytes(range(16))
 
 
 def test_link():
     for name in ("Familie", "Küche & Bad+", "100% =?", "#test", "👍 a"):
-        assert P.parse_link(P.channel_link(name, KEY)) == (name, KEY)
-    assert P.parse_link(" MESHCORE://channel/add/?secret=" + KEY.hex().upper() + "&region_scope=de&name=Mein+Kanal ") == ("Mein Kanal", KEY)
-    assert P.parse_link("meshcore://channel/add?name=a%0Ab%zz&secret=" + KEY.hex())[0].endswith("%zz")
-    name, _ = P.parse_link("meshcore://channel/add?name=" + "%C3%A4" * 40 + "&secret=" + KEY.hex())
+        assert P.parse_link(P.channel_link(name, KEY)) == (0, name, KEY)
+    assert P.parse_link(" MESHCORE://channel/add/?secret=" + KEY.hex().upper() + "&region_scope=de&name=Mein+Kanal ") == (0, "Mein Kanal", KEY)
+    assert P.parse_link("meshcore://channel/add?name=a%0Ab%zz&secret=" + KEY.hex())[1].endswith("%zz")
+    _, name, _ = P.parse_link("meshcore://channel/add?name=" + "%C3%A4" * 40 + "&secret=" + KEY.hex())
     assert name == "ä" * 15                                         # 31 bytes, no half character
     for bad in ("", "https://example.org/?name=a&secret=" + KEY.hex(), "meshcore://", "meshcore://contact/add?name=a&public_key=00",
                 "meshcore://channel/add", "meshcore://channel/add?name=a", "meshcore://channel/add?name=a&secret=00",
@@ -83,7 +85,7 @@ def test_other_code_goes_on_and_leaving_switches_off(loaded, cam):  # noqa: F811
         shown = M5.Lcd.shown
         t = asyncio.create_task(app.JOBS.pop())
         await asyncio.sleep(0.15)
-        assert c.on and M5.Lcd.shown > shown and "This is no code of MeshCore" in render("chats", cfg, False)
+        assert c.on and M5.Lcd.shown > shown and "This is no channel or contact of MeshCore" in render("chats", cfg, False)
         A.DRAWN.clear()                                             # page is just being drawn: no picture, but the scan goes on
         shown = M5.Lcd.shown
         await asyncio.sleep(0.1)
@@ -189,3 +191,77 @@ def test_delete_in_the_conversation(loaded, monkeypatch):  # noqa: F811
     assert tap("chats", cfg, A.DEL_BTN) is False
     A.open_chat("d-" + "0" * 64)
     assert "Delete" not in render("chats", cfg)
+
+
+PUB = bytes(range(32))
+
+
+def test_contact_link():
+    for name in ("Jörg Süd 🚲", "a&b=c", "🚲" * 7):
+        link = P.contact_link(name, PUB.hex(), 3)
+        assert P.parse_link(link) == (3, name, PUB) and len(link) <= qr.MAX_BYTES and len(qr.rows(link.encode())) <= 57
+    longest = P.contact_link("ä" * 15 + "%", PUB.hex())
+    assert len(longest) == 204 and len(qr.rows(longest.encode())) == 57
+    assert P.parse_link("meshcore://contact/add?name=Example+Contact&public_key=" + PUB.hex()) == (1, "Example Contact", PUB)
+    for bad in ("name=a&type=1", "name=a&public_key=" + PUB.hex()[2:], "name=a&type=9&public_key=" + PUB.hex(),
+                "name=a&type=0&public_key=" + PUB.hex(), "name=a&type=x&public_key=" + PUB.hex(), "public_key=" + PUB.hex()):
+        with pytest.raises(ValueError):
+            P.parse_link("meshcore://contact/add?" + bad)
+
+
+def test_contact_by_qr_code(loaded, cam, monkeypatch):  # noqa: F811
+    cfg, m = loaded
+    cam(P.channel_link("Grün", KEY), P.contact_link("Jürgen", PUB.hex(), 1))
+    A.on_nav("contacts")
+    tx = render("contacts", cfg)
+    assert "+ Contact" in tx and "My QR" in tx
+    assert tap("contacts", cfg, A.C_ADD) == "full" and A.S["scan"]["what"] == "contact"
+    assert any("code of the contact" in t for t in render("contacts", cfg))
+    seen, real = [], A._refresh
+    monkeypatch.setattr(A, "_refresh", lambda ms=0: (seen.append(A.S["scan"] and A.S["scan"]["text"]), real(ms)))
+    asyncio.run(app.JOBS.pop())
+    assert "This is a channel: please add it on the page Chats" in seen
+    assert "Chat found" in render("contacts", cfg, False) and "Add contact" in M5.Lcd.texts
+    asked = []
+
+    async def add(kind, name, key):
+        asked.append((kind, name, key))
+        if len(asked) > 1:
+            m.contacts[key] = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "mod": 0}
+        return len(asked) > 1, "This contact already exists"
+    monkeypatch.setattr(m, "add_contact", add)
+    assert tap("contacts", cfg, A.SCAN_ADD) is True
+    asyncio.run(app.JOBS.pop())
+    assert "This contact already exists" in render("contacts", cfg, False)
+    assert keys("contacts", cfg, "ENTER") is True
+    asyncio.run(app.JOBS.pop())
+    assert asked == [(1, "Jürgen", PUB.hex())] * 2 and A.S["scan"] is None and A.S["contact"] == PUB.hex()
+    assert "never" in " ".join(render("contacts", cfg))
+    assert keys("contacts", cfg, "ESC") == "full" and A.S["contact"] is None
+    tap("contacts", cfg, A.C_ADD)
+    app.JOBS.pop().close()
+    assert keys("contacts", cfg, "ESC") == "full" and A.S["scan"] is None
+
+
+def test_own_contact(loaded):  # noqa: F811
+    cfg, m = loaded
+    A.on_nav("contacts")
+    render("contacts", cfg)
+    assert tap("contacts", cfg, A.C_ME) == "full"
+    tx = render("contacts", cfg)
+    assert "Public key" in tx and m.info["key"][:16] in tx and m.info["key"][48:] in tx and render("contacts", cfg, False) == []
+    assert P.parse_link(m.own_link()) == (1, "Büro Node", bytes.fromhex(m.info["key"]))
+    assert tap("contacts", cfg, A.SHARE_BACK) == "full" and A.S["share"] is None
+    st, d = api("POST", "/api/node", {"op": "contact_share"})
+    assert d["ok"] and d["text"] == m.own_link() and d["name"] == "Büro Node" and len(d["qr"]) >= 45
+    assert request("POST", "/api/node", "", {"op": "contact_share"})[0] == 401
+    for link, why in (("x", "no channel or contact"), (P.channel_link("a", KEY), "not a contact"), (m.own_link(), "own node")):
+        d = api("POST", "/api/node", {"op": "contact_add", "link": link})[1]
+        assert not d["ok"] and why in d["msg"]
+    A.S["share"] = "me"
+    m.info.clear()                                                  # after a restart without the node
+    assert any("not connected" in t for t in render("contacts", cfg))
+    A.on_nav("contacts")
+    render("contacts", cfg)
+    assert tap("contacts", cfg, A.C_ME) is False
+    assert not api("POST", "/api/node", {"op": "contact_share"})[1]["ok"]

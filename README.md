@@ -25,6 +25,8 @@ official one of MeshCore or M5Stack.
 - **Join a channel:** "+ Channel", then "Scan a QR code" reads the code of a channel with the camera of the Tab5. The camera is only on while
   this page is open, and no picture is stored.
 - **Delete a channel:** button "Delete" next to "QR code" in the channel; its key and its messages are gone then.
+- **Share and add contacts:** on the page Contacts, "My QR" shows your own contact as a QR code, and "+ Contact" adds somebody else's with the
+  camera. In the browser a contact is added with its link.
 - **Contacts:** search, filter by type, start a conversation, reset the route, delete.
 - **Node:** battery, radio settings, adverts, trace, restart. In the browser also: create and delete channels, name, TX power, region,
   command line of the node (firmware 1.18 or later).

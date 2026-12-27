@@ -18,6 +18,7 @@ import app
 import app_screens as A
 import display as disp
 import mesh
+import mesh_proto as P
 import mesh_store
 import mesh_text
 import ntp_clock
@@ -114,6 +115,22 @@ async def main():
     assert screens.key("chats", "ENTER", cfg) is True
     await until(lambda: A.S["chat"])
     assert m.chat_name(A.S["chat"]) == "Grün"
+    # a contact by its QR code, then the own one
+    key = bytes(range(32))
+    cam.texts = [P.contact_link("Jürgen", P.hexs(key))]
+    A.on_nav("contacts")
+    A.start_scan("contact")
+    draw("contacts")
+    await until(lambda: A.S["scan"]["state"] == "found")
+    assert screens.key("contacts", "ENTER", cfg) is True
+    await until(lambda: A.S["contact"])
+    draw("contacts")
+    assert m.contacts[P.hexs(key)]["name"] == "Jürgen" and (await m.remove_contact(P.hexs(key)))[0]
+    A.on_nav("contacts")
+    A.S["share"] = "me"
+    draw("contacts")
+    assert b'"qr"' in await api("POST", "/api/node", b'{"op": "contact_share"}')
+    A.on_nav("chats")
     A.open_chat(ids["#test"], True)
     draw("chats")
     press("h", "ö", "SIGNS", "€", "SIGNS", " ", "x", "WORD", "DONE")

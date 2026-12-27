@@ -339,6 +339,9 @@ class Mesh:
             if got == self.contacts:
                 return
             self.contacts = new = got
+        self._contacts_new(new)
+
+    def _contacts_new(self, new):
         for key, c in new.items():
             short, full = "d-" + key[:12], "d-" + key
             if short in self.store.chats:
@@ -586,6 +589,34 @@ class Mesh:
         except LinkError as e:
             return False, str(e)
         return True, "Channel deleted"
+
+    def own_link(self):
+        """Link that lets others add this node as a contact, "" = the node is not known yet."""
+        return P.contact_link(self.info.get("name") or self.info["key"][:12], self.info["key"]) if self.info.get("key") else ""
+
+    async def add_contact(self, kind, name, key):
+        """kind: type, key: 64 characters. An existing contact stays as it is (adding it again would delete its route)."""
+        if key == self.info.get("key"):
+            return False, "This is your own node"
+        try:
+            c = None
+            if key not in self.contacts:                        # the node may have learned it meanwhile
+                d = await self._request(P.get_contact(key), (P.CONTACT, P.ERR))
+                if d[0] == P.CONTACT:
+                    c = P.contact(d)
+            if key in self.contacts or c:
+                r = False, "This contact already exists"
+            else:
+                await self._command(P.add_contact(key, kind, name))
+                c = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "mod": 0}
+                r = True, "Contact added"
+        except LinkError as e:
+            return False, str(e)
+        if c:
+            self.contacts[key] = c
+            self._contacts_changed = True
+            self._contacts_new({key: c})
+        return r
 
     async def remove_contact(self, key):
         r = await self._do("Contact deleted", P.remove_contact(key))

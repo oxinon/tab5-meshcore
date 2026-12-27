@@ -205,6 +205,26 @@ def test_other_client_and_new_address(tmp_path, monkeypatch):
     play(tmp_path, story)
 
 
+def test_add_contact(tmp_path):
+    async def story(node, m):
+        key = bytes(range(32)).hex()
+        m.store.chats.pop("x", None)
+        assert await m.add_contact(1, "ä" * 15, key) == (True, "Contact added")
+        i = next(iter(node.keys))
+        assert node.contacts[i][:4] == ["ä" * 15, 1, 0, 255] and m.contacts[key]["name"] == "ä" * 15 and m.contacts[key]["hops"] is None
+        n = len(node.commands)
+        assert await m.add_contact(1, "Other", key) == (False, "This contact already exists") and len(node.commands) == n
+        del m.contacts[key]                                 # known only to the node: must not be written again
+        assert not (await m.add_contact(1, "Other", key))[0] and m.contacts[key]["name"] == "ä" * 15 and len(node.keys) == 1
+        assert not (await m.add_contact(1, "Me", m.info["key"]))[0]
+        node.refuse[9] = 3
+        r = await m.add_contact(1, "Full", "ab" * 32)
+        assert not r[0] and "full" in r[1] and "ab" * 32 not in m.contacts
+        assert (await m.send("d-" + key, "Hallo"))[0]
+        assert (await m.remove_contact(key))[0] and key not in m.contacts
+    play(tmp_path, story)
+
+
 def test_channels_and_settings(tmp_path):
     async def story(node, m):
         assert not (await m.create_channel("public"))[0] and not (await m.create_channel(""))[0]

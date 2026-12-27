@@ -114,20 +114,26 @@ def set_channel(idx, name, key=None):
     return bytes((32, idx)) + pad(name, 32) + key
 
 
+def _quote(text):
+    safe = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+    return "".join([chr(b) if b in safe else "%{:02X}".format(b) for b in text.encode()])
+
+
 def channel_link(name, key):
     """Link for the QR code, as in docs/qr_codes.md of MeshCore."""
-    safe = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
-    return "meshcore://channel/add?name={}&secret={}".format(
-        "".join([chr(b) if b in safe else "%{:02X}".format(b) for b in name.encode()]), hexs(key))
+    return "meshcore://channel/add?name={}&secret={}".format(_quote(name), hexs(key))
+
+
+def contact_link(name, key_hex, kind=CHAT):
+    return "meshcore://contact/add?name={}&public_key={}&type={}".format(_quote(name), key_hex, kind)
 
 
 def parse_link(text):
-    """Content of a QR code -> (name, key); ValueError with the reason if it is no channel."""
+    """Content of a QR code -> (type of the contact or 0 = channel, name, key); ValueError with the reason if it is neither."""
     head, _, query = text.strip().partition("?")
-    if not head.lower().startswith("meshcore://"):
-        raise ValueError("This is no code of MeshCore")
-    if head[11:].strip("/").lower() != "channel/add":
-        raise ValueError("This code is no channel")
+    what = head[11:].strip("/").lower()
+    if not head.lower().startswith("meshcore://") or what not in ("channel/add", "contact/add"):
+        raise ValueError("This is no channel or contact of MeshCore")
     q = {}
     for part in query.split("&"):
         k, _, v = part.partition("=")
@@ -140,13 +146,15 @@ def parse_link(text):
         except ValueError:
             name += b"%" + p
     name = cut(clean(decode(name)), 31)
+    channel = what == "channel/add"
     try:
-        key = unhex(q.get("secret", ""))
+        key = unhex(q.get("secret" if channel else "public_key", ""))
+        kind = 0 if channel else int(q.get("type") or CHAT)
     except ValueError:
-        key = b""
-    if not name or len(key) != 16:
+        key, kind = b"", 0
+    if not name or len(key) != (16 if channel else 32) or not channel and kind not in TYPES:
         raise ValueError("The code is not complete")
-    return name, key
+    return kind, name, key
 
 
 def pad(text, size):
@@ -194,6 +202,15 @@ def reset_path(key_hex):
 
 def remove_contact(key_hex):
     return b"\x0f" + unhex(key_hex)
+
+
+def get_contact(key_hex):
+    return b"\x1e" + unhex(key_hex)
+
+
+def add_contact(key_hex, kind, name):
+    """New contact without a route (255); the zeros are the route, the time of the last advert and the position."""
+    return b"\x09" + unhex(key_hex) + bytes((kind, 0, 255)) + bytes(64) + pad(name, 31) + bytes(1 + 4 + 8)
 
 
 def set_scope(name):

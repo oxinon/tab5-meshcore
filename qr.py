@@ -1,4 +1,4 @@
-"""QR codes (ISO 18004): bytes, versions 1-9, error correction M, always mask 0. Enough for 180 bytes.
+"""QR codes (ISO 18004): bytes, versions 1-10, error correction M, always mask 0. Enough for 213 bytes.
 
 matrix(data) is a generator (yields now and then, it takes some 10 ms on the device) and returns the rows, 1 = dark.
 Readers accept every mask; choosing the best one would cost more time than all the rest.
@@ -6,8 +6,9 @@ Readers accept every mask; choosing the best one would cost more time than all t
 
 # version: error correction bytes per block, ((blocks, data bytes), ...), positions of the alignment patterns
 _V = ((10, ((1, 16),), ()), (16, ((1, 28),), (6, 18)), (26, ((1, 44),), (6, 22)), (18, ((2, 32),), (6, 26)), (24, ((2, 43),), (6, 30)),
-      (16, ((4, 27),), (6, 34)), (18, ((4, 31),), (6, 22, 38)), (22, ((2, 38), (2, 39)), (6, 24, 42)), (22, ((3, 36), (2, 37)), (6, 26, 46)))
-MAX_BYTES = 180
+      (16, ((4, 27),), (6, 34)), (18, ((4, 31),), (6, 22, 38)), (22, ((2, 38), (2, 39)), (6, 24, 42)), (22, ((3, 36), (2, 37)), (6, 26, 46)),
+      (26, ((4, 43), (1, 44)), (6, 28, 50)))
+MAX_BYTES = 213
 FORMAT = 0x5412                 # level M, mask 0, with its check bits
 
 _EXP = bytearray(512)
@@ -48,15 +49,17 @@ def _rest(data, gen):
     return r
 
 
-def _codewords(data, ec, blocks):
+def _codewords(data, ec, blocks, wide):
     total = sum([n * k for n, k in blocks])
     raw = bytearray(total)
-    head = bytes((4, len(data))) + data + b"\0"             # half bytes: mode 4, length, data, end
+    size = bytes((len(data) >> 8, len(data) & 255)) if wide else bytes((len(data),))
+    head = b"\4" + size + data + b"\0"                      # half bytes: mode 4, length, data, end
     for i in range(1, len(head)):                           # shifted by 4 bits
         if i <= total:
             raw[i - 1] = (head[i - 1] & 15) << 4 | head[i] >> 4
-    for i in range(len(data) + 2, total):
-        raw[i] = 0xEC if (i - len(data)) % 2 == 0 else 0x11
+    start = len(data) + 1 + len(size)
+    for i in range(start, total):
+        raw[i] = 0x11 if (i - start) % 2 else 0xEC
     yield
     gen = _generator(ec)
     parts, i = [], 0
@@ -82,7 +85,7 @@ def matrix(data):
         _tables()
     version = 1
     for ec, blocks, align in _V:
-        if len(data) + 2 <= sum([n * k for n, k in blocks]):
+        if len(data) + (3 if version > 9 else 2) <= sum([n * k for n, k in blocks]):
             break
         version += 1
     else:
@@ -117,7 +120,7 @@ def matrix(data):
         for i in range(18):
             m[i // 3][n - 11 + i % 3] = m[n - 11 + i % 3][i // 3] = bits >> i & 1
     yield
-    words = yield from _codewords(data, ec, blocks)
+    words = yield from _codewords(data, ec, blocks, version > 9)
     k, total = 0, len(words) * 8
     x, up = n - 1, True
     while x > 0:

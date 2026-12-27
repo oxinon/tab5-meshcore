@@ -84,6 +84,6 @@ def test_qr_code():
     rows = qr.rows(link)
     assert len(rows) == 37 and set(b"".join(rows)) == {0, 1}
     assert hashlib.sha256(b"".join(bytes(r) for r in rows)).hexdigest() == "2c67a3ee1824e0c07a1efa9223b47cca558c558f3f1c445d56e62f46b839f52d"
-    assert [len(qr.rows(b"x" * n)) for n in (1, 14, 15, 122, 123, 180)] == [21, 21, 25, 45, 49, 53]
+    assert [len(qr.rows(b"x" * n)) for n in (1, 14, 15, 122, 123, 180, 181, 213)] == [21, 21, 25, 45, 49, 53, 57, 57]
     with pytest.raises(ValueError):
-        qr.rows(b"x" * 181)
+        qr.rows(b"x" * 214)

@@ -34,6 +34,7 @@ class FakeNode:
         self.scope = ""
         self.channels = {0: ("Public", PUBLIC), 1: ("#test", name_key("#test")), 7: ("Familie", b"K" * 16)}
         self.contacts = {}                  # i -> [name, type, last advert, path length, lastmod]
+        self.keys = {}                      # i -> public key of contacts that were added
         self.queue = []                     # messages the node has kept
         self.ack_after = 0.15               # seconds until a direct message is confirmed, None = never
         self.echo = False
@@ -45,10 +46,13 @@ class FakeNode:
                                               ("Wetter Dach", 4, 700, 3))):
             self.contacts[i] = [n, t, now - age, path, now - age]
 
+    def key(self, i):
+        return self.keys.get(i) or pubkey(i)
+
     # ---- frames
     def contact(self, i, code=3):
         n, t, seen, path, mod = self.contacts[i]
-        return (bytes([code]) + pubkey(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, 0, 0, mod))
+        return (bytes([code]) + self.key(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, 0, 0, mod))
 
     @staticmethod
     def dm(i, text, sent=0, path=255, snr=None):
@@ -102,9 +106,17 @@ class FakeNode:
             lst = [i for i, x in sorted(self.contacts.items()) if x[4] > since]
             newest = max([self.contacts[i][4] for i in lst] or [0])
             return [b"\x02" + struct.pack("<I", len(lst))] + [self.contact(i) for i in lst] + [b"\x04" + struct.pack("<I", newest)]
+        if c == 30:
+            return [self.contact(i) for i in self.contacts if self.key(i) == d[1:33]] or [b"\x01\x02"]
+        if c == 9:                          # as in the firmware: 1 + 32 + type, flags, route length + 64 + 32 + 4, then 8 for the position
+            assert len(d) == 144 and d[36:100] == bytes(64)
+            i = 100 + len(self.keys)
+            self.keys[i] = d[1:33]
+            self.contacts[i] = [d[100:132].split(b"\0")[0].decode(), d[33], struct.unpack("<I", d[132:136])[0], d[35], int(time.time())]
+            return [b"\0"]
         if c in (13, 15):
             for i in list(self.contacts):
-                if pubkey(i) == d[1:33]:
+                if self.key(i) == d[1:33]:
                     if c == 15:
                         del self.contacts[i]
                     else:

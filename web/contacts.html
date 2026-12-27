@@ -1,9 +1,10 @@
-<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path}. -->
+<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path | contact_add | contact_share}. -->
 <div class="card">
 <div class="row">
   <div><label for="c_q">Search</label><input id="c_q" type="search" autocomplete="off" placeholder="Name"></div>
   <div><label for="c_type">Type</label><select id="c_type"><option value="0">All</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
 </div>
+<p><button type="button" id="c_add" onclick="SHARE.contact(() => { $('c_q').value = ''; $('c_type').value = '0'; load(); })">+ <span>Add contact</span></button> <button type="button" id="c_me" onclick="SHARE.show('me')">My QR code</button></p>
 <div class="hint" id="c_count"></div>
 <div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><thead><tr><th style="text-align:left">Name</th><th style="text-align:left">Type</th><th style="text-align:left">Route</th><th style="text-align:left">Last advert</th><th></th></tr></thead><tbody></tbody></table></div>
 <button type="button" id="c_more" onclick="load(true)" hidden>Show more</button> <span id="c_msg" class="muted"></span>
