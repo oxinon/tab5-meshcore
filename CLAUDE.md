@@ -10,6 +10,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 - `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `node`. `keyboard.py`: on-screen keyboard.
 - `usb_keyboard.py`: keys of a USB keyboard (module `usbhost` of the firmware) into `KEYS`, handled by `screens.key` / `app_screens.key`.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).
+  `scanner.py`: reads QR codes with the camera; the only place where the loop may be held up longer (a search takes up to about 240 ms, only while the page is open).
 - `web/chat.html` + `static/chat.js`, `web/contacts.html`, `web/node.html`; German in `lang/de-app.js`.
 - `pc/fake_node.py`: simulated node for all tests. All other modules are system.
 - Changed in the system part compared with Tab5 Home: `screens.status_bar` shows `app.bar_note()`, `screens.resumable()` (pages whose refresh may

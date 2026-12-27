@@ -1,7 +1,7 @@
 /* Page Messages: list of chats on the left, conversation on the right. Asks /api/mesh every 2 s and loads a
    conversation only when it has changed. All texts from the mesh are escaped (esc). */
 const MC = {
-  id: null, chats: [], msgs: [], more: false, max: 160, ver: null, busy: false,
+  id: null, chats: [], slots: [], msgs: [], more: false, max: 160, ver: null, busy: false,
 
   async start() {
     $('m_text').addEventListener('input', () => MC.count());
@@ -26,7 +26,7 @@ const MC = {
   },
   async poll() {
     const d = await getJSON('/api/mesh');
-    MC.chats = d.chats;
+    MC.chats = d.chats; MC.slots = d.node.channels;
     $('m_state').textContent = d.node.state === 'online' ? '' : t(d.node.state === 'off' ? 'No node address set (page Node)' : 'The node is not connected (page Node)');
     if (d.ver !== MC.ver) { MC.ver = d.ver; MC.list(); if (MC.id) await MC.load(); }
   },
@@ -60,7 +60,7 @@ const MC = {
     MC.msgs = old.concat(d.messages); MC.max = d.max;
     $('m_name').textContent = d.name;
     $('m_del').hidden = !id.startsWith('d-') || !d.messages.length;
-    $('m_qr').hidden = id.startsWith('d-');
+    $('m_qr').hidden = $('m_cdel').hidden = id.startsWith('d-');
     $('m_text').disabled = !!d.blocked; $('m_text').placeholder = d.blocked ? trServer(d.blocked) : t('Message');
     MC.show(bottom); MC.count();
     const c = MC.chats.find(x => x.id === id);
@@ -112,7 +112,15 @@ const MC = {
   async again(n) { MC.say(await postJSON('/api/resend', {id: MC.id, msg: n})); MC.msgs = []; await MC.load(true); },
   async del() {
     if (!confirm(t('Delete this conversation on the Tab5? The contact stays.'))) return;
-    const r = await postJSON('/api/node', {op: 'chat_delete', id: MC.id});
-    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = $('m_qr').hidden = true; $('m_text').disabled = true; $('mc').classList.remove('open'); MC.count(); MC.poll(); }
+    MC.gone(await postJSON('/api/node', {op: 'chat_delete', id: MC.id}));
+  },
+  async delChannel() {
+    const c = MC.slots.find(x => x.id === MC.id);
+    if (!c) { $('m_msg').textContent = t('The channel does not exist any more'); return; }
+    if (!confirm(t('Delete the channel “{n}” on the node, with its messages on the Tab5?', {n: c.name}))) return;
+    MC.gone(await postJSON('/api/node', {op: 'channel_delete', slot: c.slot, id: c.id}));
+  },
+  gone(r) {
+    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = $('m_qr').hidden = $('m_cdel').hidden = true; $('m_text').disabled = true; $('mc').classList.remove('open'); MC.count(); MC.poll(); }
   }
 };

@@ -121,6 +121,34 @@ def channel_link(name, key):
         "".join([chr(b) if b in safe else "%{:02X}".format(b) for b in name.encode()]), hexs(key))
 
 
+def parse_link(text):
+    """Content of a QR code -> (name, key); ValueError with the reason if it is no channel."""
+    head, _, query = text.strip().partition("?")
+    if not head.lower().startswith("meshcore://"):
+        raise ValueError("This is no code of MeshCore")
+    if head[11:].strip("/").lower() != "channel/add":
+        raise ValueError("This code is no channel")
+    q = {}
+    for part in query.split("&"):
+        k, _, v = part.partition("=")
+        q[k] = v
+    raw = q.get("name", "").replace("+", " ").encode().split(b"%")
+    name = raw[0]
+    for p in raw[1:]:
+        try:
+            name += bytes((int(p[:2], 16),)) + p[2:]
+        except ValueError:
+            name += b"%" + p
+    name = cut(clean(decode(name)), 31)
+    try:
+        key = unhex(q.get("secret", ""))
+    except ValueError:
+        key = b""
+    if not name or len(key) != 16:
+        raise ValueError("The code is not complete")
+    return name, key
+
+
 def pad(text, size):
     """UTF-8, filled up with NUL, never cut off in the middle of a character."""
     return cut(text, size).encode() + bytes(size - len(cut(text, size).encode()))

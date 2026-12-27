@@ -65,7 +65,17 @@ async def flow(c, g, node, dialogs):
     await g.check("#sh_open")
     await g.click("#sh_ok")
     await g.wait_for_function("/gibt es schon/.test(document.querySelector('#sh_msg').textContent)")
-    del node.channels[slot]
+    # delete the channel in its conversation
+    await g.goto(B + "/")
+    await g.click("#m_list button:has-text('Alice')")
+    await g.wait_for_selector("#m_del:visible")
+    assert not await g.is_visible("#m_cdel")
+    await g.click("#m_list button:has-text('Grillen')")
+    await g.wait_for_selector("#m_cdel:visible")
+    await shot("channel_buttons")
+    await g.click("#m_cdel")
+    await g.wait_for_function("!document.querySelector('#m_list').textContent.includes('Grillen')")
+    assert "Grillen" in dialogs[-1] and slot not in node.channels and not await g.is_visible("#m_cdel")
     # messages
     await g.goto(B + "/")
     await g.click("#m_list button:has-text('Public')")

@@ -7,6 +7,8 @@ touch(name, x, y, cfg) -> True (refresh), "full" (draw the page again), ("goto",
 Texts on the device are English; the fonts are ASCII, umlauts are drawn by mesh_text.
 """
 
+import M5
+
 import app
 import display as disp
 import gfx
@@ -16,6 +18,7 @@ import mesh_proto as P
 import mesh_store
 import ntp_clock
 import qr
+import scanner
 import screens
 import usb_keyboard
 from gfx import CARD
@@ -35,7 +38,8 @@ CONFIRM_MS = 5000
 
 DRAWN = {}
 KB = keyboard.Keyboard()
-S = {"chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
+S = {"scan": None,                          # reading a QR code: {"state": run | found | busy | end, "name", "key", "text"}
+     "chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
      "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
      "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code
@@ -61,7 +65,7 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None)
+    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
@@ -161,7 +165,7 @@ def draw(d, name, cfg, full=True):
     if full:
         DRAWN.clear()
     # A sub-page was opened or closed by an action: the parts are elsewhere now
-    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None)
+    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None)
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
         for i in range(4):
@@ -170,7 +174,7 @@ def draw(d, name, cfg, full=True):
     DRAWN["view"] = view
     KB.layout = app._chat(cfg).get("layout", "de")
     if name == "chats":
-        yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _new_channel(d) if S["new"] else _chats(d, cfg))
+        yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _scan(d) if S["scan"] else _new_channel(d) if S["new"] else _chats(d, cfg))
     elif name == "contacts":
         yield from (_contact(d, cfg) if S["contact"] else _contacts(d, cfg))
     elif name == "node":
@@ -182,7 +186,7 @@ def touch(name, x, y, cfg):
     if name == "chats":
         if S["share"]:
             return _touch_share(x, y)
-        return _touch_conversation(x, y) if S["chat"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
+        return _touch_conversation(x, y) if S["chat"] else _touch_scan(x, y) if S["scan"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
     if name == "contacts":
         return _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
     if name == "node":
@@ -436,6 +440,7 @@ TEXT_H = 30
 GAP = 10
 BACK = (16, TOP + 6, 120, 54)
 QR_BTN = (SIDE_X - 148, TOP + 6, 136, 54)
+DEL_BTN = (SIDE_X - 296, TOP + 6, 136, 54)
 AREA_Y = TOP + 66
 TEXT_W = 840
 
@@ -516,8 +521,14 @@ def _conversation(d, cfg):
         info = (P.TYPES.get(c["type"], "") + ", " + _route(c["hops"])) if c else "unknown sender"
     else:
         info = "Channel"
-        _button(d, "qr", QR_BTN, "QR code", off=M.slot_of(cid) is None)
-    _line(d, "title", 160, TOP + 20, SIDE_X - (190 if dm else 338), shown(M.chat_name(cid)), disp.ACCENT,
+        gone = M.slot_of(cid) is None
+        _button(d, "qr", QR_BTN, "QR code", off=gone)
+        ask = _asks(("channel", cid))
+        off = gone or not M.online
+        _button(d, "del", DEL_BTN, "Really?" if ask else "Delete", active=ask, color=None if off else disp.ALERT_RED, off=off)
+        t = _toast()
+        info = "Key and messages will be gone" if ask else fit(d, t[0], "small", 420) if t else "Channel"
+    _line(d, "title", 160, TOP + 20, SIDE_X - (190 if dm else 486), shown(M.chat_name(cid)), disp.ACCENT,
           right=info if M.online else shown("not connected"))
     yield
     # messages
@@ -658,6 +669,13 @@ def _touch_conversation(x, y):
             return False
         S["share"] = cid
         return "full"
+    if not mesh_store.is_dm(cid) and gfx.hit(DEL_BTN, x, y, 4):
+        slot = M.slot_of(cid)
+        if slot is None or not M.online:
+            return False
+        if _sure(("channel", cid)):
+            _delete(cid, slot)
+        return True
     if x >= SIDE_X - 10:
         step = _area_h() - 60
         if y < TOP + 63:
@@ -682,11 +700,27 @@ def _touch_conversation(x, y):
     return False
 
 
+def _delete(cid, slot):
+    M = app.M
+
+    async def job():
+        ok, text = await M.delete_channel(slot)
+        if ok:
+            DRAFTS.pop(cid, None)
+            if S["chat"] == cid:
+                _close_chat()
+        else:
+            S["toast"] = (shown(text), ok, hal.ticks_add(hal.ticks_ms(), 6000))
+        _refresh()
+    app.JOBS.append(job())
+
+
 # ---------------------------------------------------------------------
 # New channel
 # ---------------------------------------------------------------------
 N_FIELD = (16, TOP + 72, SIDE_X - 28, BTN_H)
 N_KINDS = ((16, TOP + 142, 360, 54), (392, TOP + 142, 360, 54))
+N_SCAN = (768, TOP + 142, 348, 54)
 N_CREATE = (SIDE_X, TOP + 72, SIDE_W, BTN_H)
 
 
@@ -730,6 +764,7 @@ def _new_channel(d):
     _button(d, "n_ok", N_CREATE, "Create", active=ready, off=not ready)
     _button(d, "n_private", N_KINDS[0], "Private, with QR code", active=n["private"])
     _button(d, "n_open", N_KINDS[1], "Open, by its name", active=not n["private"])
+    _button(d, "n_scan", N_SCAN, "Scan a QR code", off=scanner.camera is None)
     yield
     if n["private"]:
         a, b = "Gets a random key. Only those you give the QR code to can read and write.", ""
@@ -794,10 +829,131 @@ def _touch_new(x, y):
     if gfx.hit(N_CREATE, x, y, 6):
         _create()
         return True
+    if gfx.hit(N_SCAN, x, y, 4) and scanner.camera and not S["new"]["busy"]:
+        start_scan()
+        return "full"
     for i, box in enumerate(N_KINDS):
         if gfx.hit(box, x, y, 4) and not S["new"]["busy"]:
             S["new"]["private"] = i == 0
             return True
+    return False
+
+
+# ---------------------------------------------------------------------
+# Join a channel: read its QR code with the camera
+# ---------------------------------------------------------------------
+SCAN_X, SCAN_Y = 32, TOP + 46
+SCAN_TX = SCAN_X + scanner.W + 40
+SCAN_ADD, SCAN_AGAIN = (SCAN_TX, TOP + 380, 240, 66), (SCAN_TX + 256, TOP + 380, 240, 66)
+
+
+def start_scan():
+    s = S["scan"] = {"state": "run", "name": "", "key": b"", "text": ""}
+    S["toast"] = None
+
+    def alive():
+        return S["scan"] is s and s["state"] == "run"
+
+    def visible():                                  # the page is drawn and nothing else is in its place
+        return alive() and DRAWN.get("scan_box") == 1
+
+    def found(text):
+        try:
+            s["name"], s["key"] = P.parse_link(text)
+        except ValueError as e:                     # another code: say so and go on
+            if s["text"] != str(e):
+                s["text"] = str(e)
+                _refresh()
+            return False
+        s.update(state="found", text="")
+        return True
+
+    async def job():
+        why = await scanner.scan(M5.Lcd, SCAN_X, SCAN_Y, alive, visible, found)
+        if s["state"] == "run":
+            s.update(state="end", text=why)
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _scan(d):
+    s, M = S["scan"], app.M
+    _button(d, "back", (SCAN_TX, TOP + 46, 120, 54), "Back")
+    run, found = s["state"] == "run", s["state"] in ("found", "busy")
+    if _new("scan_dark", run):
+        d.rect(SCAN_X, SCAN_Y, scanner.W, scanner.H, CARD, fill=True)
+    DRAWN["scan_box"] = 1                           # from now on the camera may draw there
+    yield
+    w = W - SCAN_TX - 24
+    _line(d, "title", SCAN_TX, TOP + 132, w, "Channel found" if found else "Scan a QR code", disp.ACCENT)
+    if found:
+        key = s["key"]
+        a, b = shown(s["name"]), "Key " + P.hexs(key)[:8] + " ..."
+        note = "Please wait ..." if s["state"] == "busy" else "" if M.online else "not connected to the node"
+    else:
+        a, b = ("Hold the code of the channel in front of the", "camera, completely in the picture.") if run else ("The camera is off.", "")
+        note = s["text"]
+    t = _toast()
+    _line(d, "s_a", SCAN_TX, TOP + 188, w, a)
+    _line(d, "s_b", SCAN_TX, TOP + 226, w, b, disp.FG_DIM if found else disp.FG)
+    _line(d, "s_note", SCAN_TX, TOP + 290, w, t[0] if t else shown(note), disp.AMBER)
+    yield
+    if found:
+        off = s["state"] == "busy" or not M.online
+        _button(d, "s_add", SCAN_ADD, "Add channel", active=not off, off=off)
+    elif _new("s_add", None):
+        d.clear_rect(*SCAN_ADD)
+    if not run:
+        _button(d, "s_again", SCAN_AGAIN, "Scan again", off=s["state"] == "busy")
+    elif _new("s_again", None):
+        d.clear_rect(*SCAN_AGAIN)
+    yield
+
+
+def _join():
+    s, M = S["scan"], app.M
+    if s["state"] != "found" or not M.online:
+        return
+    s["state"] = "busy"
+    S["toast"] = None
+    name, key = s["name"], s["key"]
+
+    async def job():
+        ok, text = await M.create_channel(name, P.hexs(key))
+        s["state"] = "found"
+        if ok and S["scan"] is s and M.created:
+            S.update(scan=None, new=None)
+            open_chat(M.created)
+        elif not ok:
+            S["toast"] = (shown(text), ok, hal.ticks_add(hal.ticks_ms(), 6000))
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _key_scan(k):
+    s = S["scan"]
+    if k == "ESC":
+        S["scan"] = None
+        return "full"
+    if k == "ENTER" and s["state"] == "found":
+        _join()
+        return True
+    if k == "ENTER" and s["state"] == "end":
+        start_scan()
+        return "full"
+    return False
+
+
+def _touch_scan(x, y):
+    s = S["scan"]
+    if gfx.hit((SCAN_TX, TOP + 46, 120, 54), x, y, 8):
+        return _key_scan("ESC")
+    if gfx.hit(SCAN_ADD, x, y, 6) and s["state"] == "found":
+        _join()
+        return True
+    if gfx.hit(SCAN_AGAIN, x, y, 6) and s["state"] in ("found", "end"):
+        start_scan()
+        return "full"
     return False
 
 
@@ -899,7 +1055,7 @@ def key(name, k):
                 S["share"] = None
                 return "full"
             return False
-        return _key_conversation(k) if S["chat"] else _key_new(k) if S["new"] else _key_chats(k)
+        return _key_conversation(k) if S["chat"] else _key_scan(k) if S["scan"] else _key_new(k) if S["new"] else _key_chats(k)
     if name == "contacts":
         return _key_contact(k) if S["contact"] else _key_contacts(k)
     return False

@@ -16,6 +16,8 @@ T: {
 "Connection and channels": "Verbindung und Kanäle",
 "Back": "Zurück",
 "Delete conversation": "Unterhaltung löschen",
+"Delete channel": "Kanal löschen",
+"The channel does not exist any more": "Den Kanal gibt es nicht mehr",
 "Message": "Nachricht",
 "Send": "Senden",
 "Send again": "Erneut senden",

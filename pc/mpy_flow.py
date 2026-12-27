@@ -21,7 +21,9 @@ import mesh
 import mesh_store
 import mesh_text
 import ntp_clock
+import scanner
 import screens
+import fake_camera
 
 cfg = config_store.load_config()
 app.setup(cfg, lambda: config_store.save_config(cfg))
@@ -95,6 +97,23 @@ async def main():
     assert m.chat_name(A.S["chat"]) == "Grün" and len(A._QR["rows"]) == 37
     assert screens.key("chats", "ESC", cfg) == "full" and screens.key("chats", "ESC", cfg) == "full"
     assert b'"qr"' in await api("POST", "/api/node", ('{"op": "channel_share", "id": "%s"}' % ids["#test"]).encode())
+    # delete it, then add it again by its QR code (simulated camera)
+    link = m.channel_link(m.created)
+    A.open_chat(m.created)
+    draw("chats")
+    x, y, w, h = A.DEL_BTN
+    assert screens.touch("chats", x + 9, y + 9, cfg) is True and screens.touch("chats", x + 9, y + 9, cfg) is True
+    await until(lambda: not A.S["chat"] and "Grün" not in [c["name"] for c in m.channels.values()])
+    cam = scanner.camera = fake_camera.Camera([None, "https://example.org", link])
+    A.start_new()
+    A.start_scan()
+    draw("chats")
+    await until(lambda: A.S["scan"]["state"] == "found")
+    await until(lambda: not cam.on)
+    draw("chats")
+    assert screens.key("chats", "ENTER", cfg) is True
+    await until(lambda: A.S["chat"])
+    assert m.chat_name(A.S["chat"]) == "Grün"
     A.open_chat(ids["#test"], True)
     draw("chats")
     press("h", "ö", "SIGNS", "€", "SIGNS", " ", "x", "WORD", "DONE")

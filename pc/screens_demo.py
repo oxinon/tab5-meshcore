@@ -55,7 +55,11 @@ async def main():
     A.start_new()
     A.S["new"]["name"] = "Familie"
     shot("11_new_channel", "chats")
-    A.S["new"] = None
+    A.S["scan"] = {"state": "run", "name": "", "key": b"", "text": ""}
+    shot("13_scan", "chats")
+    A.S["scan"].update(state="found", name="Grüne Küche", key=bytes(range(16)))
+    shot("14_scan_found", "chats", False)
+    A.S["scan"] = A.S["new"] = None
     A.open_chat(ids["Familie"])
     A.S["share"] = ids["Familie"]
     shot("12_qr", "chats")

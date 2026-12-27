@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.0 (2026-12-27)
+
+- Join a channel by its QR code: "+ Channel", then "Scan a QR code" reads it with the camera of the Tab5. The name is shown first, the channel is
+  only added after a tap. The camera is only on while this page is open, and no picture is stored.
+- Channels can be deleted in the conversation, next to "QR code": on the display with a second tap, in the browser with a question.
+
 ## 0.3.0 (2026-12-27)
 
 - USB keyboard at the USB-A socket: writing, sending, choosing chats and contacts, changing pages. German and US layout, dead keys, repetition.

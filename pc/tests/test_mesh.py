@@ -211,6 +211,7 @@ def test_channels_and_settings(tmp_path):
         assert not (await m.create_channel("x", "abc"))[0] and not (await m.create_channel("#x", "00" * 16))[0]
         assert (await m.create_channel("#hafen"))[0] and node.channels[2] == ("#hafen", fake_node.name_key("#hafen"))
         assert (await m.create_channel("Geheim", "00 11 22 33 " * 4))[0] and node.channels[3][1] == bytes.fromhex("00112233") * 4
+        assert (await m.create_channel("#bucht", fake_node.name_key("#bucht").hex()))[0] and (await m.delete_channel(4))[0]    # from a QR code
         cid = chat(m, "#hafen")
         await m.send(cid, "da")
         assert (await m.delete_channel(2))[0] and 2 not in node.channels and cid not in m.store.chats and 2 not in m.channels

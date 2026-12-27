@@ -551,7 +551,7 @@ class Mesh:
                 key = b""
             if len(key) != 16:
                 return False, "The key must have 32 characters (0-9, a-f)"
-            if name.startswith("#"):
+            if name.startswith("#") and key != P.name_key(name):
                 return False, "Names with # always use the key derived from the name"
         else:
             key = P.name_key(name)
