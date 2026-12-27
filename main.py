@@ -391,7 +391,7 @@ async def display_task(d, cfg):
 
         cyc = int(cfg.get("general", {}).get("cycle_seconds", 0) or 0)
         if cyc and not manual and time.ticks_diff(now, last_switch) >= max(3, cyc) * 1000:
-            lst = screens.active_screens()
+            lst = screens.cycle_screens()
             await show(lst[(lst.index(name) + 1) % len(lst)] if name in lst else lst[0])
             last_switch = last_draw = now
             continue

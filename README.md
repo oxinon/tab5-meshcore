@@ -7,6 +7,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 |---|---|
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
 | ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
+| ![Map](docs/map.png) | |
 
 (Pictures from the simulated node, all names are made up.)
 
@@ -27,6 +28,10 @@ official one of MeshCore or M5Stack.
 - **Delete a channel:** button "Delete" next to "QR code" in the channel; its key and its messages are gone then.
 - **Share and add contacts:** on the page Contacts, "My QR" shows your own contact as a QR code, and "+ Contact" adds somebody else's with the
   camera. In the browser a contact is added with its link.
+- **Map:** your node and all contacts that send a position. A tap on a marker shows name, route and distance, a tap on the map moves there.
+  The map is [TopPlusOpen](https://gdz.bkg.bund.de/index.php/default/wms-topplusopen-wms-topplus-open.html) of the BKG, © BKG (2026),
+  [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html).
+  It is loaded from the internet while the page Map is open, so the server of the BKG sees which area is shown. Nothing else is sent.
 - **Contacts:** search, filter by type, start a conversation, reset the route, delete.
 - **Node:** battery, radio settings, adverts, trace, restart. In the browser also: create and delete channels, name, TX power, region,
   command line of the node (firmware 1.18 or later).
@@ -50,12 +55,13 @@ Node in the browser, together with that of the on-screen keyboard.
 
 | Key | Effect |
 |---|---|
-| F1 to F5 | Clock, Chats, Contacts, Node, System |
+| F1 to F6 | Clock, Chats, Contacts, Map, Node, System |
 | Arrows, Page up/down | choose a chat or contact; scroll in a conversation |
 | Enter | open, send, create |
 | Esc | back |
 | Ctrl + Backspace | delete a word |
 | Tab | private or open, for a new channel |
+| Arrows, + and -, Home | move and zoom the map, show the own node |
 
 In a conversation and in the search for contacts simply start typing.
 

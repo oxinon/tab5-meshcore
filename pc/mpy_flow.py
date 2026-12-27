@@ -23,8 +23,10 @@ import mesh_store
 import mesh_text
 import ntp_clock
 import scanner
+import tiles
 import screens
 import fake_camera
+import fake_tiles
 
 cfg = config_store.load_config()
 app.setup(cfg, lambda: config_store.save_config(cfg))
@@ -115,6 +117,17 @@ async def main():
     assert screens.key("chats", "ENTER", cfg) is True
     await until(lambda: A.S["chat"])
     assert m.chat_name(A.S["chat"]) == "Grün"
+    # the map, with tiles from a simulated server
+    srv = await fake_tiles.start()
+    tiles.SERVER[:] = [False, "127.0.0.1", srv.port, "/{z}/{y}/{x}.png"]
+    A.on_nav("map")
+    draw("map")
+    await until(lambda: not tiles._WANT and tiles.CACHE)
+    draw("map")
+    assert A.VIEW["z"] == 11 and not tiles.STATE["error"], (A.VIEW, tiles.STATE)
+    assert abs(tiles.km((52520000, 13405000), (52400000, 13060000)) - 26.9) < 0.3
+    x, y = tiles.project(52520000, 13405000)
+    assert abs(x * 4096 / (1 << 28) - 2200.5) < 0.1 and abs(y * 4096 / (1 << 28) - 1343.4) < 0.3, (x, y)
     # a contact by its QR code, then the own one
     key = bytes(range(32))
     cam.texts = [P.contact_link("Jürgen", P.hexs(key))]

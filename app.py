@@ -18,6 +18,7 @@ import mesh_proto
 import mesh_store
 import mesh_text
 import qr
+import tiles
 import usb_keyboard
 
 DEFAULT_CONFIG = {
@@ -109,7 +110,7 @@ async def _jobs():
 
 
 def tasks(cfg):
-    return [M.run(), M.keep(), _jobs(), usb_keyboard.task()]
+    return [M.run(), M.keep(), _jobs(), usb_keyboard.task(), tiles.task()]
 
 
 # ---------------------------------------------------------------------

@@ -20,13 +20,15 @@ import ntp_clock
 import qr
 import scanner
 import screens
+import tiles
 import usb_keyboard
 from gfx import CARD
 from mesh_text import draw as put, draw_right, fit, shown, tail, width, wrap
 
-ORDER = ["chats", "contacts", "node"]
-TITLES = {"chats": "Chats", "contacts": "Contacts", "node": "Node"}
-RESUMABLE = ("chats", "contacts", "node")
+ORDER = ["chats", "contacts", "map", "node"]
+TITLES = {"chats": "Chats", "contacts": "Contacts", "map": "Map", "node": "Node"}
+NO_CYCLE = ("map",)                         # the map server sees the area: only when somebody opens the page
+RESUMABLE = ("chats", "contacts", "map", "node")
 
 TOP, NAV_Y, W = 64, 636, 1280              # as in screens (which imports this module, so it has no values yet)
 SIDE_X, SIDE_W = 1128, 136                  # column with buttons on the right
@@ -54,6 +56,7 @@ def _refresh(ms=0):
 
 
 app.ON_CHANGE.append(_refresh)
+tiles.ON_TILE.append(_refresh)
 
 
 def shows_seconds(name):
@@ -62,6 +65,8 @@ def shows_seconds(name):
 
 def on_nav(name):
     """A page was chosen in the navigation: start with its list."""
+    if name != "map":
+        tiles.want(())                      # stop loading
     if S["keep"]:                           # coming from a contact: show the conversation
         S["keep"] = False
         return
@@ -178,6 +183,8 @@ def draw(d, name, cfg, full=True):
         yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _scan(d) if S["scan"] else _new_channel(d) if S["new"] else _chats(d, cfg))
     elif name == "contacts":
         yield from (_share(d) if S["share"] else _scan(d) if S["scan"] else _contact(d, cfg) if S["contact"] else _contacts(d, cfg))
+    elif name == "map":
+        yield from _map(d)
     elif name == "node":
         yield from _node(d, cfg)
 
@@ -190,6 +197,8 @@ def touch(name, x, y, cfg):
         return _touch_conversation(x, y) if S["chat"] else _touch_scan(x, y) if S["scan"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
     if name == "contacts":
         return _touch_share(x, y) if S["share"] else _touch_scan(x, y) if S["scan"] else _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
+    if name == "map":
+        return _touch_map(x, y)
     if name == "node":
         return _touch_node(x, y)
     return False
@@ -1084,6 +1093,8 @@ def key(name, k):
         return _key_conversation(k) if S["chat"] else _key_new(k) if S["new"] else _key_chats(k)
     if name == "contacts":
         return _key_contact(k) if S["contact"] else _key_contacts(k)
+    if name == "map":
+        return _key_map(k)
     return False
 
 
@@ -1428,3 +1439,215 @@ def _touch_node(x, y):
                 _run({"advert": lambda: M.advert(False), "flood": lambda: M.advert(True), "trace": M.trace, "rescan": M.rescan}[op]())
             return True
     return False
+
+
+# ---------------------------------------------------------------------
+# Map: own node and the contacts that have sent a position
+# ---------------------------------------------------------------------
+M_W, M_H = SIDE_X - 12, NAV_Y - TOP - 44        # the map starts at (0, TOP); below it one line of text
+M_BTN = [(SIDE_X, TOP + 8 + i * 112, SIDE_W, 96) for i in range(5)]
+M_COLORS = {P.CHAT: 0x2E7D32, P.REPEATER: 0xC62828, P.ROOM: 0x6A1B9A, P.SENSOR: 0x00838F, 0: 0x1565C0}
+M_MAX = 300                                     # markers, the latest heard first
+VIEW = {"z": None, "x": 0, "y": 0, "sel": None}
+_POS = {"key": None, "ver": 0, "n": 0, "list": []}
+GERMANY = (51200000, 10400000)
+
+
+def _positions():
+    """[(public key, name, type (0 = own node), x, y)], the latest heard last, the own node at the end"""
+    M = app.M
+    k = (M.contacts_ver, len(M.contacts), M.info.get("pos"), M.info.get("name"))
+    if _POS["key"] != k:
+        out = [(c["key"], shown(c["name"]) or c["key"][:8], c["type"]) + tiles.project(*c["pos"]) for c in M.contact_list() if c.get("pos")]
+        _POS["n"] = len(out)
+        out = out[:M_MAX]
+        out.reverse()
+        if M.info.get("pos"):
+            out.append((M.info["key"], shown(M.info["name"]), 0) + tiles.project(*M.info["pos"]))
+        if sorted(out) != sorted(_POS["list"]):     # an advert alone must not draw the map again
+            _POS["ver"] += 1
+        _POS.update(key=k, list=out)
+    return _POS["list"]
+
+
+def _show_all():
+    pts = _positions()
+    if pts:
+        VIEW["z"], VIEW["x"], VIEW["y"] = tiles.fit([p[3:] for p in pts], M_W - 200, M_H - 100)
+
+
+def _show_me():
+    pos = app.M.info.get("pos")
+    if pos:
+        VIEW["x"], VIEW["y"] = tiles.project(*pos)
+        VIEW["z"] = max(VIEW["z"] or 0, 11)
+    return bool(pos)
+
+
+def _screen_xy(p):
+    s = tiles.BITS - 8 - VIEW["z"]
+    return (p[3] >> s) - (VIEW["x"] >> s) + M_W // 2, (p[4] >> s) - (VIEW["y"] >> s) + TOP + M_H // 2
+
+
+def _zoom(step):
+    z = max(tiles.MIN_ZOOM, min(tiles.MAX_ZOOM, VIEW["z"] + step))
+    if z == VIEW["z"]:
+        return False
+    VIEW["z"] = z
+    return True
+
+
+def _map(d):
+    pts = _positions()
+    if VIEW["z"] is None and not _show_me():
+        _show_all()
+    z, cx, cy = VIEW["z"], VIEW["x"], VIEW["y"]
+    if z is None:                               # nothing known yet: stays free for the first position
+        z = 6
+        cx, cy = tiles.project(*GERMANY)
+        VIEW.update(x=cx, y=cy)
+    for i, (key, label) in enumerate((("+", "+"), ("-", "-"), ("me", "Me"), ("all", "All"), ("open", "Contact"))):
+        off = (z >= tiles.MAX_ZOOM, z <= tiles.MIN_ZOOM, not app.M.info.get("pos"), not pts, VIEW["sel"] not in app.M.contacts)[i]
+        _button(d, ("m", key), M_BTN[i], label, off=off)
+    yield
+    # Tiles: the middle of the map first
+    s = tiles.BITS - 8 - z
+    left, top = (cx >> s) - M_W // 2, (cy >> s) - M_H // 2
+    n = 1 << z
+    grid = [(abs(tx * 256 + 128 - left - M_W // 2) + abs(ty * 256 + 128 - top - M_H // 2), tx, ty)
+            for ty in range(top >> 8, (top + M_H - 1 >> 8) + 1) for tx in range(left >> 8, (left + M_W - 1 >> 8) + 1)]
+    grid.sort()
+    tiles.want([(z, tx, ty) for _d, tx, ty in grid if 0 <= tx < n and 0 <= ty < n])
+    marks = (z, cx, cy, VIEW["sel"], _POS["ver"])
+    if DRAWN.get("marks") not in (None, marks):  # old markers are on the tiles
+        for k in [k for k in DRAWN if isinstance(k, tuple) and k[0] == "t"]:
+            del DRAWN[k]
+        DRAWN["marks"] = None
+    for _d, tx, ty in grid:
+        png = tiles.get((z, tx, ty)) if 0 <= tx < n and 0 <= ty < n else b""
+        if not _new(("t", tx, ty), (z, left, top, bool(png))):
+            continue
+        DRAWN["marks"] = None                   # the markers have to be drawn again on top
+        x, y = tx * 256 - left, ty * 256 - top
+        ox, oy = max(0, -x), max(0, -y)
+        x, y = x + ox, y + oy
+        w, h = min(256 - ox, M_W - x), min(256 - oy, M_H - y)
+        if png:
+            d.target.drawPng(png, x, TOP + y, w, h, ox, oy)
+        else:
+            d.rect(x, TOP + y, w, h, CARD, fill=True)
+        yield
+    if DRAWN.get("marks") != marks:
+        DRAWN["marks"] = "part"
+        yield from _markers(d, pts)
+        DRAWN["marks"] = marks
+    yield
+    _line(d, "m_info", 16, NAV_Y - 36, M_W - 16, _map_info(), right=tiles.SOURCE.format(ntp_clock.local_time({})[0][0]))
+
+
+def _markers(d, pts):
+    taken = []                                  # places of the names, so that they do not cover each other
+    sel = None
+    todo = []
+    for p in pts:
+        x, y = _screen_xy(p)
+        if not (12 <= x < M_W - 12 and TOP + 12 <= y < TOP + M_H - 12):
+            continue
+        if p[0] == VIEW["sel"]:
+            sel = (p, x, y)
+            continue
+        todo.append((p, x, y))
+    if sel:
+        todo.append(sel)
+    for p, x, y in todo:
+        r = 12 if p[2] == 0 or sel and p is sel[0] else 9
+        d.target.fillCircle(x, y, r + 3, 0xFFFFFF)
+        d.target.fillCircle(x, y, r, M_COLORS.get(p[2], 0x555555))
+        yield
+    for p, x, y in reversed(todo):              # selected and own node first, then the latest heard
+        name = fit(d, p[1], "tiny", 220)
+        w, h = width(d, name, "tiny"), d.line_height("tiny")
+        bx = x + 18 if x + 22 + w < M_W else x - 18 - w
+        by = max(TOP, min(TOP + M_H - h, y - h // 2))
+        if bx < 0 or any([bx < a + c + 6 and a < bx + w + 6 and by < b + h and b < by + h for a, b, c in taken]):
+            continue
+        taken.append((bx, by, w))
+        put(d, name, bx, by, disp.FG, "tiny", disp.BLACK)
+        yield
+
+
+def _map_info():
+    M = app.M
+    if VIEW["sel"]:
+        c = M.contacts.get(VIEW["sel"])
+        if c and c.get("pos"):
+            parts = [shown(c["name"]) or c["key"][:12], P.TYPES.get(c["type"], "?"), _route(c["hops"]), _age(c["seen"])]
+            if M.info.get("pos"):
+                dist = tiles.km(M.info["pos"], c["pos"])
+                parts.append("{:.1f} km".format(dist) if dist < 20 else "{} km".format(int(dist + 0.5)))
+            return ",  ".join(parts)
+        if VIEW["sel"] == M.info.get("key"):
+            return shown(M.info["name"]) + ",  this node"
+    if tiles.STATE["error"]:
+        return "Map not loaded: " + tiles.STATE["error"]
+    n = _POS["n"]
+    return "{} of {} contacts have sent a position".format(n, len(M.contacts)) if n else "No contact has sent a position yet"
+
+
+def _touch_map(x, y):
+    for i, box in enumerate(M_BTN):
+        if gfx.hit(box, x, y, 4):
+            if i < 2:
+                VIEW["z"] = VIEW["z"] or 6
+                return _zoom(1 - 2 * i)
+            if i == 2:
+                return _show_me()
+            if i == 3:
+                _show_all()
+                return True
+            return _map_contact()
+    if x >= M_W or y >= TOP + M_H:
+        return False
+    if VIEW["z"] is None:
+        VIEW["z"] = 6
+    best = None
+    for p in _positions():
+        px, py = _screen_xy(p)
+        far = (px - x) * (px - x) + (py - y) * (py - y)
+        if far <= 34 * 34 and (best is None or far <= best[0]):
+            best = far, p[0]
+    if best:
+        VIEW["sel"] = best[1]
+        return True
+    return _move(x - M_W // 2, y - TOP - M_H // 2)      # the touched place becomes the middle
+
+
+def _move(dx, dy):
+    s, top = tiles.BITS - 8 - VIEW["z"], (1 << tiles.BITS) - 1
+    VIEW["x"] = max(0, min(top, VIEW["x"] + (dx << s)))
+    VIEW["y"] = max(0, min(top, VIEW["y"] + (dy << s)))
+    return True
+
+
+def _map_contact():
+    if VIEW["sel"] not in app.M.contacts:
+        return False
+    _close_chat()
+    S.update(contact=VIEW["sel"], sure=None, scan=None, keep=True)
+    return "goto", "contacts"
+
+
+def _key_map(k):
+    if k in ("+", "-", "PGUP", "PGDN", "LEFT", "RIGHT", "UP", "DOWN"):
+        VIEW["z"] = VIEW["z"] or 6
+    if k in ("+", "-", "PGUP", "PGDN"):
+        return _zoom(1 if k in ("+", "PGUP") else -1)
+    if k == "ENTER":
+        return _map_contact()
+    if k == "ESC":
+        r, VIEW["sel"] = VIEW["sel"] is not None, None
+        return r
+    if k == "HOME":
+        return _show_me()
+    step = {"LEFT": (-300, 0), "RIGHT": (300, 0), "UP": (0, -200), "DOWN": (0, 200)}.get(k)
+    return _move(*step) if step else False

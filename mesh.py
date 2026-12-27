@@ -608,7 +608,7 @@ class Mesh:
                 r = False, "This contact already exists"
             else:
                 await self._command(P.add_contact(key, kind, name))
-                c = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "mod": 0}
+                c = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "pos": None, "mod": 0}
                 r = True, "Contact added"
         except LinkError as e:
             return False, str(e)

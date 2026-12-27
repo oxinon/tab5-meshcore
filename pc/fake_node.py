@@ -34,6 +34,8 @@ class FakeNode:
         self.scope = ""
         self.channels = {0: ("Public", PUBLIC), 1: ("#test", name_key("#test")), 7: ("Familie", b"K" * 16)}
         self.contacts = {}                  # i -> [name, type, last advert, path length, lastmod]
+        self.pos = (52520000, 13405000)     # Berlin, Alexanderplatz; positions of contacts:
+        self.places = {0: (52530000, 13380000), 2: (52508300, 13335300), 3: (52400000, 13060000), 4: (52455000, 13573000)}
         self.keys = {}                      # i -> public key of contacts that were added
         self.queue = []                     # messages the node has kept
         self.ack_after = 0.15               # seconds until a direct message is confirmed, None = never
@@ -52,7 +54,7 @@ class FakeNode:
     # ---- frames
     def contact(self, i, code=3):
         n, t, seen, path, mod = self.contacts[i]
-        return (bytes([code]) + self.key(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, 0, 0, mod))
+        return (bytes([code]) + self.key(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, *self.places.get(i, (0, 0)), mod))
 
     @staticmethod
     def dm(i, text, sent=0, path=255, snr=None):
@@ -83,7 +85,7 @@ class FakeNode:
         if c in self.refuse:
             return [bytes([1, self.refuse[c]])]
         if c == 1:
-            return [bytes([5, 1, self.tx_power, 22]) + pubkey(20) + bytes(12) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + self.name.encode()]
+            return [bytes([5, 1, self.tx_power, 22]) + pubkey(20) + struct.pack("<ii", *self.pos) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + self.name.encode()]
         if c == 22:
             return [bytes([13, self.version, 175, 40]) + bytes(4) + b"03-Dec-2026\0" + b"Heltec V4".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0") + bytes(2)]
         if c == 5:

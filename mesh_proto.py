@@ -233,8 +233,16 @@ def trace(tag, auth):
 # ---------------------------------------------------------------------
 # Answers
 # ---------------------------------------------------------------------
+def position(d, i):
+    """(latitude, longitude) in millionths of a degree, None = not set"""
+    if len(d) < i + 8:
+        return None
+    lat, lon = struct.unpack("<ii", d[i:i + 8])
+    return (lat, lon) if (lat or lon) and abs(lat) <= 90000000 and abs(lon) <= 180000000 else None
+
+
 def self_info(d):
-    return {"tx_power": d[2], "max_tx_power": d[3], "key": hexs(d[4:36]), "freq": _u32(d, 48) / 1000, "bw": _u32(d, 52) / 1000,
+    return {"pos": position(d, 36), "tx_power": d[2], "max_tx_power": d[3], "key": hexs(d[4:36]), "freq": _u32(d, 48) / 1000, "bw": _u32(d, 52) / 1000,
             "sf": d[56], "cr": d[57], "name": _text(d[58:])}
 
 
@@ -263,7 +271,7 @@ def hops(path_len):
 
 def contact(d):
     return {"key": hexs(d[1:33]), "type": d[33], "hops": hops(d[35]), "name": _text(d[100:132]), "seen": _u32(d, 132),
-            "mod": _u32(d, 144) if len(d) >= 148 else 0}
+            "pos": position(d, 136), "mod": _u32(d, 144) if len(d) >= 148 else 0}
 
 
 def message(d):

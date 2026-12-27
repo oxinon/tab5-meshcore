@@ -23,7 +23,7 @@ KEYS = []
 STATE = {"device": "", "text": "not connected" if usbhost else "not supported"}
 
 NAMES = {0x28: "ENTER", 0x58: "ENTER", 0x29: "ESC", 0x2A: "BACKSPACE", 0x2B: "TAB", 0x4C: "BACKSPACE", 0x4A: "HOME", 0x4B: "PGUP",
-         0x4D: "END", 0x4E: "PGDN", 0x51: "DOWN", 0x52: "UP"}
+         0x4D: "END", 0x4E: "PGDN", 0x51: "DOWN", 0x52: "UP", 0x50: "LEFT", 0x4F: "RIGHT"}
 NAMES.update({0x3A + i: "F{}".format(i + 1) for i in range(12)})
 ONCE = ("ENTER", "ESC", "TAB")      # never repeated
 CAPS = 0x39

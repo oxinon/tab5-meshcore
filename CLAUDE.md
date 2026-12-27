@@ -7,9 +7,10 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 
 - `mesh_proto.py`: protocol, only bytes in and out. `mesh_link.py`: TCP connection, one command at a time. `mesh.py`: sessions, channels, contacts,
   messages, actions (return `(ok, text)`). `mesh_store.py`: messages in memory and in `messages.jsonl`. `mesh_text.py`: decoding, umlauts, wrapping.
-- `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `node`. `keyboard.py`: on-screen keyboard.
+- `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `map`, `node`. `keyboard.py`: on-screen keyboard.
 - `usb_keyboard.py`: keys of a USB keyboard (module `usbhost` of the firmware) into `KEYS`, handled by `screens.key` / `app_screens.key`.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).
+  `tiles.py`: positions and map tiles (one TLS connection, small pieces, only while the page Map wants them); drawing one takes about 24 ms.
   `scanner.py`: reads QR codes with the camera; the only place where the loop may be held up longer (a search takes up to about 240 ms, only while the page is open).
 - `web/chat.html` + `static/chat.js`, `web/contacts.html`, `web/node.html`; German in `lang/de-app.js`.
 - `pc/fake_node.py`: simulated node for all tests. All other modules are system.

@@ -53,6 +53,12 @@ def active_screens():
     return ["clock"] + list(app_screens.ORDER) + list(SYSTEM_TAIL)
 
 
+def cycle_screens():
+    """Pages of the automatic change: without those that load something from the internet when they are shown."""
+    skip = getattr(app_screens, "NO_CYCLE", ())
+    return [n for n in active_screens() if n not in skip]
+
+
 def shows_seconds(name, cfg):
     """Does the page show seconds? Then main.py refreshes it every second."""
     if name == "clock":

@@ -18,8 +18,9 @@ def _draw_all(cfg):
 
 
 def test_screen_list(demo):
-    assert app_screens.ORDER == ["chats", "contacts", "node"]
-    assert screens.active_screens() == ["clock", "chats", "contacts", "node", "system"]
+    assert app_screens.ORDER == ["chats", "contacts", "map", "node"]
+    assert screens.active_screens() == ["clock", "chats", "contacts", "map", "node", "system"]
+    assert screens.cycle_screens() == ["clock", "chats", "contacts", "node", "system"]
     assert (app_screens.TOP, app_screens.NAV_Y, app_screens.W) == (screens.TOP, screens.NAV_Y, screens.W)
 
 

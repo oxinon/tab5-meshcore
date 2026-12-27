@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.0 (2026-12-27)
+
+- New page Map (not part of the automatic change of pages): the own node and the contacts that have sent a position, on the map TopPlusOpen of the BKG. A tap shows name, route, last advert
+  and distance; zoom and move by touch or with a USB keyboard. Tiles are only loaded while the page is open and are kept in memory.
+
 ## 0.5.0 (2026-12-27)
 
 - Contacts can be added by their QR code: page Contacts, "+ Contact" reads it with the camera; in the browser with the link of the contact.

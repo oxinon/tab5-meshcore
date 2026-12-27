@@ -149,6 +149,22 @@ class _Surface:
                 i = (ty * self.w + x) * 3
                 self.pix[i:i + n * 3] = raw[yy * w * 3:yy * w * 3 + n * 3]
 
+    def drawPng(self, data, x=0, y=0, maxW=0, maxH=0, offX=0, offY=0, *ignored):
+        """Part of a PNG: from (offX, offY), at most maxW x maxH."""
+        self.calls += 1
+        self.pngs = getattr(self, "pngs", 0) + 1
+        assert x >= 0 and y >= 0 and maxW > 0 and maxH > 0 and offX >= 0 and offY >= 0
+        if not _PIL:
+            self._fill(x, y, maxW, maxH, 0xCCDDCC)
+            return
+        import io
+        im = _Img.open(io.BytesIO(bytes(data))).convert("RGB").crop((offX, offY, offX + maxW, offY + maxH))
+        w, h = im.size
+        raw = im.tobytes()
+        for yy in range(h):
+            i = ((y + yy) * self.w + x) * 3
+            self.pix[i:i + w * 3] = raw[yy * w * 3:(yy + 1) * w * 3]
+
     def fillTriangle(self, x0, y0, x1, y1, x2, y2, c):
         """Filled triangle (lines like M5GFX: both edges, span per line)."""
         p = sorted(((int(x0), int(y0)), (int(x1), int(y1)), (int(x2), int(y2))), key=lambda q: q[1])

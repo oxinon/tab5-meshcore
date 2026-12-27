@@ -81,6 +81,15 @@ async def main():
     A.S["share"] = None
     A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"].startswith("J"))
     shot("7_contact", "contacts")
+    if os.environ.get("M5_MAP"):               # loads real tiles from the internet
+        import tiles
+        A.on_nav("map")
+        shot("16_map", "map")
+        while tiles._WANT:
+            await asyncio.sleep(0.1)
+            shot("16_map", "map", False)
+        A.VIEW["sel"] = next(k for k, c in m.contacts.items() if c["name"] == "Alice")
+        shot("16_map", "map", False)
     A.on_nav("node")
     await m.trace()
     shot("8_node", "node")
