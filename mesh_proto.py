@@ -1,0 +1,267 @@
+"""
+MeshCore companion protocol: building commands and reading answers. No connection, no state.
+
+Over TCP a frame is  "<" + length (2 bytes) + data  to the node and  ">" + length + data  back, little endian.
+The first byte of the data is the command or answer code. Codes from 0x80 come without being asked.
+Source: companion firmware and the Python library "meshcore" (used by the chat on the PC).
+"""
+
+import hashlib
+import struct
+from binascii import hexlify, unhexlify
+
+from mesh_text import clean, decode
+
+MAX_FRAME = 300
+MAX_TEXT = 160                  # bytes, not characters (firmware MAX_TEXT_LEN)
+MAX_CLI = 170
+CLI_MIN_VERSION = 14            # protocol version of firmware 1.18
+
+# answers
+OK, ERR, CONTACTS_START, CONTACT, CONTACTS_END, SELF_INFO, MSG_SENT = 0, 1, 2, 3, 4, 5, 6
+DM, CHANNEL_MSG, CURR_TIME, NO_MORE, BATTERY, DEVICE_INFO = 7, 8, 9, 10, 12, 13
+DM_V3, CHANNEL_MSG_V3, CHANNEL_INFO, CHANNEL_DATA, FLOOD_SCOPE, CLI_REPLY = 16, 17, 18, 27, 28, 29
+MESSAGES = (DM, CHANNEL_MSG, DM_V3, CHANNEL_MSG_V3)
+# notifications
+P_ADVERT, P_PATH, P_ACK, P_WAITING, P_TRACE, P_NEW_CONTACT, P_DELETED = 0x80, 0x81, 0x82, 0x83, 0x89, 0x8A, 0x8F
+
+CHAT, REPEATER, ROOM, SENSOR = 1, 2, 3, 4
+TYPES = {CHAT: "Chat", REPEATER: "Repeater", ROOM: "Room", SENSOR: "Sensor"}
+ERRORS = {1: "not supported by this firmware", 2: "not found on the node", 3: "table of the node is full",
+          4: "not possible right now", 5: "file error on the node", 6: "refused by the node (invalid value)"}
+
+# The one world-wide "Public" channel has this fixed key. All other channels without a key of their own derive it
+# from their name, so a channel that is merely called "Public" would reach nobody.
+PUBLIC_KEY = b"\x8b\x33\x87\xe9\xc5\xcd\xea\x6a\xc9\xe5\xed\xba\xa1\x15\xcd\x72"
+
+
+def hexs(b):
+    return hexlify(b).decode()
+
+
+def unhex(s):
+    return unhexlify(s)
+
+
+def frame(data):
+    return b"<" + struct.pack("<H", len(data)) + data
+
+
+class Parser:
+    """Collects received bytes and returns complete frames."""
+
+    def __init__(self):
+        self.buf = b""
+
+    def feed(self, data):
+        out = []
+        buf = self.buf + data
+        i, n = 0, len(buf)
+        while True:
+            if i < n and buf[i] != 0x3E:
+                i = buf.find(b">", i)
+                if i < 0:
+                    i = n
+            if n - i < 3:
+                break
+            size = buf[i + 1] | buf[i + 2] << 8
+            if size == 0 or size > MAX_FRAME:                # not the start of a frame: search on
+                i += 1
+                continue
+            if n - i < 3 + size:
+                break
+            out.append(buf[i + 3:i + 3 + size])
+            i += 3 + size
+        self.buf = buf[i:]
+        return out
+
+
+def _text(raw):
+    """Text up to the first NUL."""
+    raw = bytes(raw)
+    i = raw.find(b"\0")
+    return clean(decode(raw if i < 0 else raw[:i]))
+
+
+def _u32(d, i):
+    return struct.unpack("<I", d[i:i + 4])[0]
+
+
+# ---------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------
+APP_START = b"\x01\x03      tab5"
+DEVICE_QUERY = b"\x16\x03"
+GET_BATTERY = b"\x14"
+GET_TIME = b"\x05"
+GET_MSG = b"\x0a"
+GET_SCOPE = b"\x40"
+REBOOT = b"\x13reboot"
+
+
+def get_channel(idx):
+    return bytes((31, idx))
+
+
+def name_key(name):
+    return hashlib.sha256(name.encode()).digest()[:16]
+
+
+def set_channel(idx, name, key=None):
+    """Without a key it is derived from the name; an empty name deletes the channel."""
+    if key is None or name.startswith("#"):
+        key = name_key(name)
+    return bytes((32, idx)) + pad(name, 32) + key
+
+
+def pad(text, size):
+    """UTF-8, filled up with NUL, never cut off in the middle of a character."""
+    return cut(text, size).encode() + bytes(size - len(cut(text, size).encode()))
+
+
+def cut(text, size):
+    """The longest start of the text that has at most `size` bytes."""
+    if len(text.encode()) <= size:
+        return text
+    n = min(len(text), size)
+    while len(text[:n].encode()) > size:
+        n -= 1
+    return text[:n]
+
+
+def get_contacts(since=0):
+    return b"\x04" + (struct.pack("<I", since) if since else b"")
+
+
+def send_dm(key_hex, text, ts, attempt=0):
+    return bytes((2, 0, attempt)) + struct.pack("<I", ts) + unhex(key_hex[:12]) + text.encode()
+
+
+def send_channel(idx, text, ts):
+    return bytes((3, 0, idx)) + struct.pack("<I", ts) + text.encode()
+
+
+def advert(flood):
+    return b"\x07\x01" if flood else b"\x07"
+
+
+def set_name(name):
+    return b"\x08" + cut(name, 31).encode()
+
+
+def set_tx_power(dbm):
+    return b"\x0c" + struct.pack("<I", dbm)
+
+
+def reset_path(key_hex):
+    return b"\x0d" + unhex(key_hex)
+
+
+def remove_contact(key_hex):
+    return b"\x0f" + unhex(key_hex)
+
+
+def set_scope(name):
+    """Default region of flood messages; an empty name switches it off."""
+    name = name.strip().lstrip("#")
+    if not name:
+        return b"\x3f"
+    return b"\x3f" + pad(name, 31) + name_key("#" + name)
+
+
+def cli(command):
+    return b"\x42" + command.encode()
+
+
+def trace(tag, auth):
+    # The firmware wants more than 10 bytes, hence the last one
+    return b"\x24" + struct.pack("<II", tag, auth) + b"\0\0"
+
+
+# ---------------------------------------------------------------------
+# Answers
+# ---------------------------------------------------------------------
+def self_info(d):
+    return {"tx_power": d[2], "max_tx_power": d[3], "key": hexs(d[4:36]), "freq": _u32(d, 48) / 1000, "bw": _u32(d, 52) / 1000,
+            "sf": d[56], "cr": d[57], "name": _text(d[58:])}
+
+
+def device_info(d):
+    out = {"version": d[1], "max_contacts": 0, "max_channels": 0, "build": "", "model": "", "firmware": ""}
+    if len(d) >= 80:
+        out.update(max_contacts=d[2] * 2, max_channels=d[3], build=_text(d[8:20]), model=_text(d[20:60]), firmware=_text(d[60:80]))
+    return out
+
+
+def battery(d):
+    """-> (volt, percent); the same estimate as in the PC chat"""
+    v = (d[1] | d[2] << 8) / 1000
+    return v, (max(0, min(100, int((v - 3.3) / 0.9 * 100 + 0.5))) if v > 0 else None)
+
+
+def channel_info(d):
+    """-> (index, name, key)"""
+    return d[1], _text(d[2:34]), bytes(d[34:50])
+
+
+def hops(path_len):
+    """None = no route known (flood), 0 = direct neighbour"""
+    return None if path_len == 255 else path_len & 0x3F
+
+
+def contact(d):
+    return {"key": hexs(d[1:33]), "type": d[33], "hops": hops(d[35]), "name": _text(d[100:132]), "seen": _u32(d, 132),
+            "mod": _u32(d, 144) if len(d) >= 148 else 0}
+
+
+def message(d):
+    """-> dict with "channel" or "key" (first 6 bytes, 12 characters), "text", "sent", "hops", "snr"; None = not text"""
+    code, i, snr = d[0], 1, None
+    if code in (DM_V3, CHANNEL_MSG_V3):
+        snr = (d[1] - 256 if d[1] > 127 else d[1]) / 4
+        i = 4
+    out = {"snr": snr}
+    if code in (CHANNEL_MSG, CHANNEL_MSG_V3):
+        out["channel"] = d[i]
+        i += 1
+    elif code in (DM, DM_V3):
+        out["key"] = hexs(d[i:i + 6])
+        i += 6
+    else:
+        return None
+    # 255 = sent directly to us, otherwise the number of repeaters on the way
+    out["hops"] = 0 if d[i] == 255 else d[i] & 0x3F
+    kind = d[i + 1]
+    out["sent"] = _u32(d, i + 2)
+    i += 6
+    if kind == 2 and "key" in out:                           # message of a room: 4 bytes of the author's key
+        out["author"] = hexs(d[i:i + 4])
+        i += 4
+    out["text"] = clean(decode(d[i:]))
+    return out
+
+
+def msg_sent(d):
+    """-> (flood?, code of the confirmation, suggested waiting time in ms)"""
+    return d[1] == 1, bytes(d[2:6]), _u32(d, 6)
+
+
+def ack(d):
+    """-> (code, travel time in ms or None)"""
+    return bytes(d[1:5]), _u32(d, 5) if len(d) >= 9 else None
+
+
+def scope(d):
+    return _text(d[1:32]) if len(d) >= 48 else ""
+
+
+def trace_data(d):
+    """-> (tag, [(repeater, snr)], snr of the last hop)"""
+    size = 1 << (d[3] & 3)
+    n = d[2] // size
+    tag = _u32(d, 4)
+    i = 12
+    names = [hexs(d[i + k * size:i + (k + 1) * size]) for k in range(n)]
+    i += n * size
+    snr = [(b - 256 if b > 127 else b) / 4 for b in d[i:i + n + 1]]
+    return tag, [(names[k], snr[k] if k < len(snr) else None) for k in range(n)], snr[n] if len(snr) > n else None

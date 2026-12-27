@@ -1,0 +1,47 @@
+<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path}. -->
+<div class="card">
+<div class="row">
+  <div><label for="c_q">Search</label><input id="c_q" type="search" autocomplete="off" placeholder="Name"></div>
+  <div><label for="c_type">Type</label><select id="c_type"><option value="0">All</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
+</div>
+<div class="hint" id="c_count"></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><thead><tr><th style="text-align:left">Name</th><th style="text-align:left">Type</th><th style="text-align:left">Route</th><th style="text-align:left">Last advert</th><th></th></tr></thead><tbody></tbody></table></div>
+<button type="button" id="c_more" onclick="load(true)" hidden>Show more</button> <span id="c_msg" class="muted"></span>
+</div>
+<script>
+const TYPES = {1: 'Chat', 2: 'Repeater', 3: 'Room', 4: 'Sensor'};
+let list = [], total = 0, ver = null, timer = null, run = 0;
+function age(ts) {
+  if (!ts) return t('never');
+  const s = Date.now() / 1000 - ts;
+  return s < 90 ? t('just now') : s < 5400 ? t('{n} min ago', {n: Math.round(s / 60)}) : s < 172800 ? t('{n} h ago', {n: Math.round(s / 3600)}) : t('{n} days ago', {n: Math.round(s / 86400)});
+}
+function show(all) {
+  $('c_count').textContent = t('{n} of {m} contacts', {n: total, m: all});
+  $('c_more').hidden = list.length >= total;
+  document.querySelector('#c_tab tbody').innerHTML = list.map((c, i) => '<tr><td style="text-align:left"><b data-noi18n>' + esc(c.name || c.key.slice(0, 12)) + '</b></td><td style="text-align:left">' + esc(t(TYPES[c.type] || '?')) +
+    '</td><td style="text-align:left">' + esc(c.hops == null ? t('no route yet') : c.hops === 0 ? t('direct') : c.hops === 1 ? t('1 hop') : t('{n} hops', {n: c.hops})) + '</td><td style="text-align:left">' + esc(age(c.seen)) + '</td><td style="white-space:nowrap">' +
+    (c.type === 1 || c.type === 3 ? '<a class="btn btn-sm" href="/?chat=d-' + esc(c.key) + '">' + esc(t('Message')) + '</a> ' : '') +
+    (c.hops == null ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-path="' + i + '">' + esc(t('Reset route')) + '</button> ') +
+    '<button type="button" class="btn btn-ghost btn-sm" data-del="' + i + '">' + esc(t('Delete')) + '</button></td></tr>').join('');
+}
+async function load(more) {
+  const n = ++run, from = more ? list.length : 0;
+  const d = await getJSON('/api/contacts?q=' + encodeURIComponent($('c_q').value.trim()) + '&type=' + $('c_type').value + '&from=' + from);
+  if (n !== run) return;
+  list = from ? list.concat(d.contacts) : d.contacts; total = d.total; ver = d.ver; show(d.all);
+}
+$('c_q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+$('c_type').addEventListener('change', () => load());
+$('c_tab').addEventListener('click', async e => {
+  const b = e.target.closest('[data-del],[data-path]');
+  if (!b) return;
+  const del = b.dataset.del != null, c = list[+(del ? b.dataset.del : b.dataset.path)];
+  if (del && !confirm(t('Delete the contact “{n}” on the node?', {n: c.name}))) return;
+  const r = await postJSON('/api/node', {op: del ? 'contact_delete' : 'contact_path', key: c.key});
+  $('c_msg').textContent = t(r.data.msg || ''); load();
+});
+load().catch(() => {});
+setInterval(() => { if (!document.hidden && list.length <= 50) load().catch(() => {}); }, 10000);
+headerLoop();
+</script>

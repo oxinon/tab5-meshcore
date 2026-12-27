@@ -1,0 +1,106 @@
+<!-- Page (app.PAGES "NODE"): connection, channels, settings of the node. GET /api/mesh, /api/app; POST /api/app {node, chat}, /api/node {op}. -->
+<div class="card">
+<div class="cardhead"><h2>Connection</h2></div>
+<div class="row">
+  <div><label for="n_host">Address of the node</label><input id="n_host" maxlength="80" placeholder="192.168.1.50" autocapitalize="none" spellcheck="false" data-noi18n></div>
+  <div><label for="n_port">Port</label><input id="n_port" type="number" min="1" max="65535" value="5000"></div>
+</div>
+<div class="hint">MeshCore node with the companion firmware for WiFi, port 5000. It serves only one network client at a time: close the chat on the PC. The phone app over Bluetooth works in parallel.</div>
+<button class="primary" onclick="saveNode()">Save</button> <button type="button" onclick="op({op: 'reconnect'})">Reconnect</button> <span id="n_msg" class="muted"></span>
+<div class="res" style="overflow-x:auto"><table class="data" id="n_tab"><tbody></tbody></table></div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Channels</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="ch_tab"><tbody></tbody></table></div>
+<div class="row">
+  <div><label for="ch_name">Name</label><input id="ch_name" maxlength="31" placeholder="#hamburg" autocapitalize="none"></div>
+  <div><label for="ch_key">Key (empty = derived from the name)</label><input id="ch_key" maxlength="48" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+</div>
+<div class="hint">Channels without a key of their own can be read by everybody who knows the name. The name Public without a key is the world-wide public channel.</div>
+<button type="button" onclick="addChannel()">Add channel</button>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Node settings</h2></div>
+<div class="row">
+  <div><label for="s_name">Name of the node</label><input id="s_name" maxlength="31"></div>
+  <div><label for="s_tx">TX power (dBm)</label><input id="s_tx" type="number" min="0" max="30"></div>
+  <div><label for="s_scope">Region for flood messages (empty = none)</label><input id="s_scope" maxlength="30" autocapitalize="none" placeholder="de"></div>
+</div>
+<button type="button" onclick="op({op: 'name', name: $('s_name').value})">Change name</button>
+<button type="button" onclick="op({op: 'tx_power', dbm: $('s_tx').value})">Change TX power</button>
+<button type="button" onclick="op({op: 'scope', name: $('s_scope').value})">Change region</button>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Actions</h2></div>
+<button type="button" onclick="op({op: 'advert'})">Advert to neighbours</button>
+<button type="button" onclick="op({op: 'advert', flood: true})">Advert to the network</button>
+<button type="button" onclick="op({op: 'trace'})">Trace</button>
+<button type="button" onclick="op({op: 'rescan'})">Reload channels and contacts</button>
+<button type="button" onclick="if (confirm(t('Restart the node?'))) op({op: 'reboot'})">Restart node</button>
+<div class="hint" id="a_msg" role="status"></div>
+<label for="cli">Command line of the node (firmware 1.18 or later)</label>
+<form class="row" onsubmit="runCli(); return false"><div><input id="cli" maxlength="170" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ver"></div><div><button type="submit">Run</button></div></form>
+<pre id="cli_out" data-noi18n style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Messages on this device</h2></div>
+<label class="check"><input type="checkbox" id="o_dm"> Sound for direct messages</label>
+<label class="check"><input type="checkbox" id="o_me"> Sound when I am mentioned</label>
+<label class="check"><input type="checkbox" id="o_ch"> Sound for all channel messages</label>
+<div class="row">
+  <div><label for="o_names">Further names that count as a mention</label><input id="o_names" maxlength="200"></div>
+  <div><label for="o_days">Keep messages (days)</label><input id="o_days" type="number" min="1" max="365"></div>
+  <div><label for="o_layout">Keyboard on the display</label><select id="o_layout"><option value="de">German (QWERTZ)</option><option value="us">US (QWERTY)</option></select></div>
+</div>
+<div class="hint">The last 100 messages of each chat are kept, not encrypted, in the memory of the Tab5.</div>
+<button class="primary" onclick="saveChat()">Save</button> <span id="o_msg" class="muted"></span>
+</div>
+<script>
+let filled = false, chans = [];
+const ST = {off: 'No node address set', connecting: 'Connecting', loading: 'Loading channels and contacts', online: 'Connected', lost: 'Not reachable', displaced: 'Another network client is using the node'};
+function show(d) {
+  const n = d.node, i = n.info;
+  const rows = [['Status', t(ST[n.state]) + (n.state === 'lost' ? ' – ' + trServer(n.text) : '')], ['Name', i.name], ['Model', i.model], ['Firmware', [i.firmware, i.build].filter(Boolean).join(', ')],
+    ['Battery', n.battery ? fmt(n.battery[0], 2) + ' V' + (n.battery[1] == null ? '' : ', ' + n.battery[1] + ' %') : ''],
+    ['Radio', i.freq ? fmt(i.freq, 3) + ' MHz, ' + fmt(i.bw, 1) + ' kHz, SF' + i.sf + ', CR' + i.cr : ''], ['TX power', i.tx_power == null ? '' : t('{n} of {m} dBm', {n: i.tx_power, m: i.max_tx_power})],
+    ['Region', n.scope || t('none')], ['Contacts', i.max_contacts ? n.contacts + ' / ' + i.max_contacts : n.contacts], ['WiFi', [n.wifi.ssid, n.wifi.ip].filter(Boolean).join(', ')], ['Public key', i.key], ['Saving', n.store_error ? trServer(n.store_error) : '']];
+  document.querySelector('#n_tab tbody').innerHTML = rows.filter(r => r[1] || r[1] === 0).map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left;overflow-wrap:anywhere" data-noi18n>' + esc(r[1]) + '</td></tr>').join('');
+  if (JSON.stringify(chans) !== JSON.stringify(n.channels)) {
+    chans = n.channels;
+    document.querySelector('#ch_tab tbody').innerHTML = chans.map((c, k) => '<tr><td>' + c.slot + '</td><td style="text-align:left"><b data-noi18n>' + esc(c.name) + '</b>' + (c.public ? ' <small>' + esc(t('world-wide public channel')) + '</small>' : '') + '<div id="k' + k + '" data-noi18n style="font-family:monospace;overflow-wrap:anywhere"></div></td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" onclick="showKey(' + k + ')">' + esc(t('Show key')) +
+      '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="delChannel(' + k + ')">' + esc(t('Delete')) + '</button></td></tr>').join('');
+  }
+  if (!filled && n.state === 'online') { filled = true; $('s_name').value = i.name || ''; $('s_tx').value = i.tx_power; $('s_tx').max = i.max_tx_power; $('s_scope').value = n.scope; }
+}
+async function poll() { if (!document.hidden) { try { show(await getJSON('/api/mesh')); } catch (e) { } } }
+async function op(d) {
+  $('a_msg').textContent = $('n_msg').textContent = t(d.op === 'trace' ? 'Waiting for repeaters …' : 'Please wait …');
+  const r = await postJSON('/api/node', d);
+  $('a_msg').textContent = $('n_msg').textContent = t(r.data.msg || 'Error');
+  if (['name', 'scope', 'tx_power'].includes(d.op) && r.data.ok) filled = false;
+  poll(); return r.data;
+}
+async function showKey(k) { const c = chans[k], r = await postJSON('/api/node', {op: 'channel_key', slot: c.slot, id: c.id}); $('k' + k).textContent = r.data.text || r.data.msg; }
+async function delChannel(k) { const c = chans[k]; if (confirm(t('Delete the channel “{n}” on the node, with its messages on the Tab5?', {n: c.name}))) op({op: 'channel_delete', slot: c.slot, id: c.id}); }
+async function addChannel() { const r = await op({op: 'channel_add', name: $('ch_name').value, key: $('ch_key').value}); if (r.ok) $('ch_name').value = $('ch_key').value = ''; }
+async function runCli() {
+  const c = $('cli').value.trim(); if (!c) return;
+  if (/^(reboot|poweroff|shutdown)$|^set (wifi\.|radio |freq )/i.test(c) && !confirm(t('This command can interrupt the connection to the node or to your mesh. Run it?'))) return;
+  const r = await postJSON('/api/node', {op: 'cli', command: c});
+  $('cli').value = ''; $('cli_out').textContent = '> ' + c.replace(/^(set\s+(?:wifi\.pwd|pin)\s).*/i, '$1****') + '\n' + (r.data.ok ? r.data.text : t(r.data.msg || 'Error'));
+}
+function fill(d) {
+  $('n_host').value = d.node.host; $('n_port').value = d.node.port;
+  $('o_dm').checked = d.chat.beep_dm; $('o_me').checked = d.chat.beep_mention; $('o_ch').checked = d.chat.beep_channel;
+  $('o_names').value = d.chat.names; $('o_days').value = d.chat.days; $('o_layout').value = d.chat.layout;
+}
+async function save(body, el) {
+  const r = await postJSON('/api/app', body);
+  if (r.ok) { fill(r.data); $(el).textContent = t('Saved – active immediately.'); filled = false; setTimeout(poll, 1500); }
+  else $(el).textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+}
+function saveNode() { save({node: {host: $('n_host').value.trim(), port: +$('n_port').value}}, 'n_msg'); }
+function saveChat() { save({chat: {beep_dm: $('o_dm').checked, beep_mention: $('o_me').checked, beep_channel: $('o_ch').checked, names: $('o_names').value, days: +$('o_days').value, layout: $('o_layout').value}}, 'o_msg'); }
+(async () => { try { fill(await getJSON('/api/app')); } catch (e) { } poll(); setInterval(poll, 3000); })();
+headerLoop();
+</script>

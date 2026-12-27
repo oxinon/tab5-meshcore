@@ -1,0 +1,134 @@
+"""Web interface in a real browser against the simulated node (needs playwright and chromium). Starts everything itself.
+Usage:  python3 pc/web_flow.py [folder for pictures]   (must end with OK)"""
+import asyncio
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+from playwright.async_api import async_playwright
+
+import fake_node
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
+B = "https://127.0.0.1:8469"
+
+
+async def flow(c, g, node, dialogs):
+    async def shot(name):
+        if SHOTS:
+            os.makedirs(SHOTS, exist_ok=True)
+            await g.screenshot(path=os.path.join(SHOTS, name + ".png"))
+    await g.goto(B + "/node")
+    await g.fill("#n_host", "127.0.0.1")
+    await g.fill("#n_port", str(node.port))
+    await g.click("button[onclick='saveNode()']")
+    await g.wait_for_function("/Verbunden/.test(document.querySelector('#n_tab').textContent) && /Büro Node/.test(document.querySelector('#n_tab').textContent)", timeout=15000)
+    await g.wait_for_function("document.querySelector('#s_name').value === 'Büro Node'")
+    assert "869,618 MHz" in await g.inner_text("#n_tab")
+    await shot("node")
+    # channel: add, show key, delete
+    await g.fill("#ch_name", "#hafen")
+    await g.click("button[onclick='addChannel()']")
+    await g.wait_for_function("/#hafen/.test(document.querySelector('#ch_tab').textContent)")
+    row = g.locator("#ch_tab tr", has_text="#hafen")
+    await row.get_by_role("button", name="Schlüssel zeigen").click()
+    await g.wait_for_function("(k => document.querySelector('#ch_tab').textContent.includes(k))('%s')" % fake_node.name_key("#hafen").hex())
+    await row.get_by_role("button", name="Löschen").click()
+    await g.wait_for_function("!/#hafen/.test(document.querySelector('#ch_tab').textContent)")
+    assert "#hafen" in dialogs[-1] and 2 not in node.channels
+    await g.fill("#cli", "ver")
+    await g.press("#cli", "Enter")
+    await g.wait_for_function("/v1.19.0/.test(document.querySelector('#cli_out').textContent)")      # not "1,19"
+    await g.click("button[onclick*='trace']")
+    await g.wait_for_function("/Trace: a2/.test(document.querySelector('#a_msg').textContent)")
+    # messages
+    await g.goto(B + "/")
+    await g.click("#m_list button:has-text('Public')")
+    await g.wait_for_function("/Grüße aus Südstadt, schöne Feiertage 👍/.test(document.querySelector('#m_msgs').textContent)")
+    node.incoming(node.channel(0, "<img src=x onerror=alert(1)>: The node is <b>not</b> Connected 1.5", 0))
+    await g.wait_for_function("/<b>not<.b> Connected 1.5/.test(document.querySelector('#m_msgs').textContent)")      # shown as text, not translated
+    await g.fill("#m_text", "Moin aus dem Browser")
+    await g.press("#m_text", "Enter")
+    await g.wait_for_function("/gesendet/.test(document.querySelector('.mmsg.own:last-child')?.textContent)")
+    assert node.sent[-1] == ("channel", 0, "Moin aus dem Browser")
+    await g.fill("#m_text", "ä" * 80)
+    assert await g.is_disabled("#m_send") and (await g.inner_text("#m_left")).startswith("-")
+    await g.fill("#m_text", "")
+    await g.click(".mmsg [data-name='Bergfunk']")
+    assert await g.input_value("#m_text") == "@[Bergfunk] "
+    await shot("chat")
+    await g.goto(B + "/contacts")
+    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 5")
+    await g.fill("#c_q", "süd")
+    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
+    await shot("contacts")
+    await g.click("#c_tab a:has-text('Nachricht')")
+    await g.wait_for_function("/Mast noch größere/.test(document.querySelector('#m_msgs').textContent)")
+    await g.fill("#m_text", "Bringe ich mit")
+    await g.click("#m_send")
+    await g.wait_for_function("/zugestellt \\(2 Hops, 420 ms\\)/.test(document.querySelector('.mmsg.own:last-child')?.textContent)", timeout=8000)
+    node.ack_after = None
+    await g.fill("#m_text", "noch da?")
+    await g.click("#m_send")
+    await g.click("[data-again]", timeout=8000)
+    await g.wait_for_function("document.querySelectorAll('.mmsg.own').length === 2")
+    await g.click("#m_del")
+    await g.wait_for_function("document.querySelector('#m_msgs').textContent === ''")
+    for p in ("/", "/contacts", "/node"):
+        await g.set_viewport_size({"width": 390, "height": 840})
+        await g.goto(B + p)
+        await g.wait_for_timeout(700)
+        assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
+        await shot("m" + (p[1:] or "chat"))
+    await g.set_viewport_size({"width": 1300, "height": 950})
+    for p in ("/", "/contacts", "/node", "/system"):                        # everything translated?
+        await g.goto(B + p)
+        await g.wait_for_timeout(500)
+        text = await g.inner_text("main")
+        found = re.findall(r"\b(?:the|with|please|address|messages|channel)\b", text, re.I)
+        assert not [x for x in found if x.lower() != "messages"] or p == "/system" or p == "/", (p, found)
+
+
+async def main():
+    node = await fake_node.FakeNode().start()
+    fake_node.demo_messages(node)
+    data = tempfile.mkdtemp()
+    log = open(os.path.join(data, "log"), "w+")
+    srv = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "run_pc.py"), "--port", "8129", "--https-port", "8469", "--data", data], stdout=log, stderr=log)
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            log.flush()
+            m = re.search(r"Login: (\S+) / (\S+)", open(log.name).read())
+            if m:
+                break
+        errs, dialogs = [], []
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            c = await b.new_context(ignore_https_errors=True, locale="de-DE", viewport={"width": 1300, "height": 950})
+            r = await c.request.post(B + "/api/login", data={"user": m.group(1), "password": m.group(2)})
+            assert r.ok
+            r = await c.request.post(B + "/api/password", data={"current": m.group(2), "user": "admin", "password": "test-password-1"})
+            assert r.ok, await r.text()
+            await c.request.post(B + "/api/login", data={"user": "admin", "password": "test-password-1"})
+            g = await c.new_page()
+            g.set_default_timeout(6000)
+            g.on("pageerror", lambda e: errs.append(str(e)))
+            g.on("console", lambda x: errs.append(x.text) if x.type == "error" else None)
+
+            async def dialog(x):
+                dialogs.append(x.message)
+                await x.accept()
+            g.on("dialog", dialog)
+            await flow(c, g, node, dialogs)
+            await b.close()
+        assert not errs, errs
+        print("OK")
+    finally:
+        srv.terminate()
+        await node.stop()
+
+asyncio.run(main())

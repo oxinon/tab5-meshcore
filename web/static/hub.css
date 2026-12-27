@@ -1,0 +1,170 @@
+/* =====================================================================
+   Additions for the pages of the device
+   Order: assets/css/layout.css → components.css → app.css → v2.css (header, menu,
+   page width) → hub.css.
+   Maps the variables of the pages to the tokens
+   (colours never fixed, so that light/dark and the red colour scheme are right)
+   and contains the parts only these pages need.
+   ===================================================================== */
+
+/* ── Page variables → tokens ── */
+:root {
+    --page: var(--page-base);
+    --tile: var(--field);                 /* tiles/fields inside a panel */
+    --surface-2: var(--field);
+    --line: var(--border);
+    --text2: var(--text-secondary);
+    --good: var(--ok);
+    --warning: var(--warn);
+    --serious: #ec835a;
+    --critical: var(--error);
+    --info: var(--d-blue);
+    --accent-grad: linear-gradient(135deg, var(--primary-900), var(--primary-600));
+    /* Slots: 1–4 = data colours, 5–9 additional */
+    --s1: var(--d-blue); --s2: var(--d-orange); --s3: var(--d-green); --s4: var(--d-violet);
+    --s5: #b8860b; --s6: #d6336c; --s7: #0c8599; --s8: #5c7c0a; --s9: #6b6f76;
+    --axis: var(--grid2);
+    --hdr-h: 77px;                        /* height of the header, for sticky tabs */
+}
+[data-theme="dark"] {
+    --s5: #d9a92e; --s6: #f06595; --s7: #3bc9db; --s8: #a9e34b; --s9: #adb5bd;
+}
+
+body { font-size: 14px; line-height: 1.5; }
+
+/* Width and spacing of the main card come from v2.css */
+.container > .card { --card-pad: 24px; }
+.wrap { display: block; min-width: 0; }
+
+/* Page head: network pills on the right */
+.page-head > div:first-child { min-width: 0; }
+.page-head .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.container > .card { min-width: 0; }
+
+/* Icons in the text (hints, buttons) */
+.ico { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; flex: none; stroke: currentColor; fill: none;
+    stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.settings-row.active .settings-row-badge { border-color: var(--blue-300); color: var(--text); }
+/* Rules for fields must not stretch the language selection in the menu */
+.settings-panel select.lang-sel { width: auto; }
+
+/* ── Panels: the cards of the pages ── */
+.wrap .card, [data-theme="dark"] .wrap .card {
+    display: block;
+    gap: 0;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+    background: var(--soft-surface);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.wrap .card > h2, .cardhead {
+    margin: 0 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+}
+.cardhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cardhead h2 { margin: 0; padding: 0; border: 0; }
+.wrap h2 { font-size: 13px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text); line-height: 1.4; }
+.wrap h2 .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.wrap h3 { font-size: 15px; margin: 18px 0 8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.grid .card { margin-bottom: 0 !important; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 18px; }
+.charts > div { min-width: 0; }
+
+/* ── Kennzahlen ─────────────────────────────────────────────────────── */
+/* Tiles with key figures: small label in capitals, value below */
+.mts { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.mt { background: var(--field); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 9px 12px 10px; min-width: 0; }
+.mt .l { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .v { font-size: 1.1rem; font-weight: 600; margin-top: 2px; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .v small { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.muted { color: var(--muted); font-size: 13px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.kv:first-of-type { border-top: 0; }
+.kv span:first-child { color: var(--text-secondary); }
+.kv span:last-child { text-align: right; overflow-wrap: anywhere; }
+.slot { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.slot:first-child { border-top: 0; padding-top: 0; }
+
+/* ── Status pills: frame and text in the colour of the state, dot in front ──
+   Never by colour alone: the text always says the state too. */
+.pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill { --pc: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; padding: 2px 10px 2px 8px;
+    font-size: 11.5px; font-weight: 600; line-height: 1.6; letter-spacing: .01em; border: 1px solid color-mix(in srgb, var(--pc) 55%, transparent);
+    background: color-mix(in srgb, var(--pc) 8%, transparent); color: var(--pc); white-space: nowrap; }
+.pill i { font-size: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--pc); flex: none; }
+.pill.ok { --pc: var(--ok); } .pill.warn { --pc: var(--warn); } .pill.bad { --pc: var(--error); } .pill.info { --pc: var(--accent); }
+
+/* ── Formulare ──────────────────────────────────────────────────────── */
+.wrap label { display: block; font-size: 12.5px; color: var(--text-secondary); margin: 10px 0 5px; }
+.wrap input, .wrap select, .wrap textarea {
+    width: 100%; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background: var(--field); color: var(--text); font: inherit; font-size: 13.5px; outline: none;
+}
+.wrap input:focus, .wrap select:focus, .wrap textarea:focus { border-color: var(--blue-300); box-shadow: 0 0 0 3px rgba(138, 181, 227, .25); }
+.wrap input[type=range] { padding: 0; }
+.wrap input:disabled { opacity: .5; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 14px; align-items: end; }
+.check, .wrap label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13.5px; margin-top: 12px; }
+.wrap .check input, .wrap input[type=checkbox] { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); flex: none; }
+.hint { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.hint a, .kv a, .lh-notes a { color: var(--accent); }
+[data-theme="dark"] .hint a, [data-theme="dark"] .kv a, [data-theme="dark"] .lh-notes a { color: var(--accent); }
+.wrap code { font-size: 12px; background: var(--surface); border: 1px solid var(--border); padding: 0 5px; border-radius: var(--radius-xs); }
+
+/* ── Buttons: secondary actions like .btn-ghost, main action (.primary) like .btn ── */
+.wrap button, .wrap .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    margin-top: 14px; padding: 8px 15px; min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; text-decoration: none; white-space: nowrap; box-shadow: none; transition: border-color var(--transition), transform .15s ease;
+}
+.wrap a.btn, [data-theme="dark"] .wrap a.btn { color: var(--text); }
+.wrap button:hover:not(:disabled), .wrap .btn:hover { border-color: var(--blue-300); transform: translateY(-1px); }
+.wrap button:disabled { opacity: .45; cursor: default; }
+.wrap .primary, .wrap button.primary {
+    background: var(--accent-grad); border-color: transparent; color: #fff; box-shadow: var(--shadow-sm);
+}
+.wrap .primary:hover:not(:disabled) { border-color: transparent; box-shadow: var(--shadow-md); filter: brightness(1.06); }
+.row button { width: 100%; }
+.row .btn { margin-top: 0; }
+
+/* ── Charts / lists ─────────────────────────────────────────────── */
+.chart-title { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; margin: 18px 0 6px; }
+.chart-title span { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.chart { width: 100%; height: 200px; display: block; }
+.results div { padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: 4px; cursor: pointer; font-size: 14px; }
+.results div:hover { border-color: var(--blue-300); }
+
+/* Save bar at the bottom of the settings */
+.sticky { position: sticky; bottom: 0; z-index: 4; background: var(--brand-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    padding: 2px 14px 12px; margin: 0 calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)); border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+#status { font-size: 14px; min-height: 1.4em; margin-top: 8px; }
+#banner { display: none; border: 1px solid var(--warning); border-radius: var(--radius-md); padding: 10px 14px; margin-bottom: 16px; font-size: 14px;
+    background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
+[hidden] { display: none !important; }
+
+/* ── Mobil ──────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+    :root { --hdr-h: 71px; }
+    .container > .card { --card-pad: 14px; }
+    .wrap .card, [data-theme="dark"] .wrap .card { padding: 14px; }
+}
+@media (max-width: 600px) {
+    .mt .v { font-size: 19px; }
+    .mts { grid-template-columns: repeat(2, 1fr); }
+    .charts { grid-template-columns: 1fr; }
+}
+
+/* Sub-pages in the header */
+.v2-dots a { position: relative; }
+.v2-dots a .nsub { position: absolute; right: 4px; bottom: 3px; font-size: 9.5px; font-weight: 700; line-height: 1; color: inherit; }
+/* Kennzahl-Kacheln (mt() in common.js) nebeneinander */
+.mtgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 8px; }

@@ -1,0 +1,79 @@
+"""Pictures of the display pages with the simulated node:  M5_PIL=1 python3 pc/screens_demo.py FOLDER"""
+import asyncio
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+
+import config_store  # noqa: E402
+config_store.set_data_dir(tempfile.mkdtemp())
+import M5  # noqa: E402
+import app  # noqa: E402
+import app_screens as A  # noqa: E402
+import display as disp  # noqa: E402
+import fake_node  # noqa: E402
+import live_state  # noqa: E402
+import ntp_clock  # noqa: E402
+import screens  # noqa: E402
+
+OUT = sys.argv[1]
+
+
+async def main():
+    os.makedirs(OUT, exist_ok=True)
+    ntp_clock._source, ntp_clock._ntp_ok = "pc", True
+    live_state.STATE["net"] = {"mode": "sta", "ip": "192.0.2.40", "ssid": "Heimnetz", "sta_ok": True}
+    node = await fake_node.FakeNode().start()
+    fake_node.demo_messages(node)
+    cfg = config_store.load_config()
+    cfg["app"]["node"] = {"host": "127.0.0.1", "port": node.port}
+    d = disp.Display()
+    d.raise_errors = True
+
+    def shot(label, page, full=True):
+        if full:
+            screens.draw_all(d, page, cfg)
+        else:
+            screens.draw_screen(d, page, cfg, False)
+        M5.Lcd.save_ppm("{}/{}.ppm".format(OUT, label))
+
+    app.setup(cfg, lambda: None)
+    shot("0_offline", "node")
+    shot("0_clock_off", "clock")
+    tasks = [asyncio.create_task(t) for t in app.tasks(cfg)]
+    while not app.M.online:
+        await asyncio.sleep(0.05)
+    m = app.M
+    ids = {m.chat_name(c): c for c in m.chat_list()}
+    shot("1_clock", "clock")
+    shot("2_chats", "chats")
+    A.open_chat(ids["#test"])
+    shot("3_channel", "chats")
+    node.ack_after = None
+    await m.send(ids["Alice"], "Ja, seit heute früh läuft es. Schöne Größe!")
+    await asyncio.sleep(0.8)
+    node.ack_after = 0.05
+    await m.send(ids["Alice"], "Über den Repeater am Turm klappt's auch.")
+    await asyncio.sleep(0.3)
+    A.open_chat(ids["Alice"], typing=True)
+    A.DRAFTS[ids["Alice"]] = "Übermorgen könnte ich vorbeikommen, dann schauen wir uns die Antenne auf dem Dach an. Passt das"
+    shot("4_keyboard", "chats")
+    A.KB.signs = True
+    shot("5_signs", "chats", False)
+    A.on_nav("contacts")
+    shot("6_contacts", "contacts")
+    A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"].startswith("J"))
+    shot("7_contact", "contacts")
+    A.on_nav("node")
+    await m.trace()
+    shot("8_node", "node")
+    shot("9_system", "system")
+    m.state = "lost"
+    shot("10_clock_lost", "clock")
+    for t in tasks:
+        t.cancel()
+    await node.stop()
+
+asyncio.run(main())

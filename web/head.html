@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__APP__ - __TITLE__</title>
+<link rel="icon" type="image/png" href="/static/assets/img/logo.png?v=__V__">
+<!-- 1. Set theme (browser) and colour scheme (setting web.color_variant) at once so that nothing flashes -->
+<script src="/ui.js"></script>
+<!-- 2. Language (English in the HTML, German from assets/js/lang/de.js) -->
+<script src="/static/assets/js/i18n.js?v=__V__"></script>
+<!-- 3. Design -->
+<link rel="stylesheet" href="/static/assets/css/layout.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/components.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/app.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/v2.css?v=__V__">
+<link rel="stylesheet" href="/static/hub.css?v=__V__">
+<script src="/static/common.js?v=__V__"></script>
+<script src="/static/assets/js/icons.js?v=__V__"></script>
+<script>
+const $ = id => document.getElementById(id);
+const ICON = {'': '·', ok: '✓', warn: '!', bad: '✕', info: 'i'};
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+// Numbers in the language of the interface (German: decimal comma, fmt() from i18n.js)
+function fx(v, d, u) { return (v == null || isNaN(v)) ? '&ndash;' : fmt(v, d) + (u || ''); }
+function sgn(v, d) { return v == null ? '–' : (v >= 0 ? '+' : '') + fmt(v, d); }
+// Icon as inline SVG
+function ico(n, cls) { return '<svg class="' + (cls || 'ico') + '" viewBox="0 0 24 24" aria-hidden="true">' + ((window.ICONS || {})[n] || '') + '</svg>'; }
+function cv(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function badge(el, text, kind) {
+  if (!el) return;
+  el.className = 'pill ' + (kind || '');
+  el.innerHTML = '<i>' + ICON[kind || ''] + '</i>' + esc(t(text));
+}
+function pill(text, kind) { return '<span class="pill ' + (kind || '') + '"><i>' + ICON[kind || ''] + '</i>' + esc(t(text)) + '</span>'; }
+// Header from /api/status (every page calls hdr(st) at every request):
+// status pill (state of the application: st.app.state = {kind, text}), clock, name, network pill, details in the menu
+function hdr(st) {
+  const net = st.net || {};
+  if (net.lan_ip) badge($('net-badge'), 'LAN', 'ok');
+  else if (net.mode === 'sta') badge($('net-badge'), 'WiFi ' + (net.ssid || ''), 'ok');
+  else badge($('net-badge'), t(net.fallback ? 'Access point (fallback)' : 'Access point'), net.fallback ? 'warn' : 'info');
+  const as = (st.app || {}).state || {}, kind = as.kind || '';
+  const dot = $('hubDot'); if (dot) dot.className = 'status-dot ' + (kind === 'info' ? '' : kind);
+  const cnt = $('hubCount'); if (cnt) cnt.textContent = t(as.text || '–');
+  const web = st.web || {}, name = $('hubName');
+  const board = st.board || 'Tab5';
+  if (name) name.textContent = board + ' · ' + (web.name || net.lan_ip || net.ip || '–');
+  const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+  set('mDev', 'M5Stack ' + board + ' · ' + t('__TAGLINE__'));
+  // Every interface with its own address: "192.0.2.10 · LAN / 192.0.2.11 · WiFi Name"
+  // (so that LAN and WiFi do not look as if they had the same address)
+  const wifiTxt = (net.ip || '–') + ' · ' + (net.mode === 'sta' ? 'WiFi ' + (net.ssid || '') : t('Access point'));
+  set('mIp', net.lan_ip ? net.lan_ip + ' · LAN' + (net.mode === 'lan' ? '' : ' / ' + wifiTxt) : wifiTxt);
+  set('mFw', st.fw_version || '–');
+  if (st.uptime_s != null) set('mUp', st.uptime_s < 3600 ? t('{n} min', {n: Math.round(st.uptime_s / 60)})
+    : (st.uptime_s < 172800 ? t('{n} h', {n: Math.round(st.uptime_s / 3600)}) : t('{n} days', {n: Math.round(st.uptime_s / 86400)})));
+}
+// Clock in the header (time of the browser; the device sets its clock by it, see /api/time below)
+function clockTick() { const c = $('clock'); if (c) c.textContent = new Date().toLocaleTimeString(LOCALE, {hour: '2-digit', minute: '2-digit'}); }
+function dur(sec) { return sec == null ? t('never') : (sec < 120 ? t('{n} s ago', {n: Math.round(sec)}) : t('{n} min ago', {n: Math.round(sec / 60)})); }
+function msg(m) { const e = $('status'); if (e) e.textContent = t(m); }
+// Device: in access point mode the time comes from the browser (it is set if it differs by > 60 s)
+fetch('/api/time', {method: 'POST', body: JSON.stringify({unix_ms: Date.now()})}).catch(() => {});
+</script>
+</head>
+<body>
+<!-- ═══ Header: logo + name, status, page symbols, user, burger menu ═══ -->
+<header class="brand v2-head">
+  <a href="/" class="brand-home" aria-label="To the start page">
+    <img src="/static/assets/img/logo.png?v=__V__" alt="">
+    <div class="brand-text"><div class="title" data-noi18n>__APP_TITLE__</div><div class="domain" id="hubName">M5Stack &middot; __TAGLINE__</div></div>
+  </a>
+  <a href="/" class="v2-plant" id="hubState" title="State of the application">
+    <span class="status-dot" id="hubDot"></span><span id="hubCount">&ndash;</span><small id="clock" data-noi18n>--:--</small>
+  </a>
+  <nav class="v2-dots" aria-label="Pages">
+__NAV__
+  </nav>
+  <button type="button" class="v2-user" id="userChip" onclick="openMenu()" title="Account">
+    <span class="av" id="uAv" data-noi18n>&middot;</span><span class="tx"><b id="uName" data-noi18n>&ndash;</b><small id="uConn">&nbsp;</small></span>
+    <svg class="lk" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+  </button>
+  <button type="button" class="menu-btn" aria-label="Open menu" aria-controls="menuPanel" aria-expanded="false" onclick="toggleMenu()">
+    <span class="menu-icon"><span></span><span></span><span></span></span>
+  </button>
+</header>
+
+<!-- ═══ Burger menu: groups that can be folded, only quick access and appearance ═══ -->
+<div class="settings-overlay" id="menuOverlay" onclick="closeMenu()"></div>
+<aside class="settings-panel v2-menu" id="menuPanel" aria-label="Menu">
+  <div class="settings-header"><span>Menu</span><button type="button" class="settings-close" onclick="closeMenu()" aria-label="Close">✕</button></div>
+  <div class="settings-body">
+    <details class="s-sec" open>
+      <summary>Account</summary>
+      <div class="s-body">
+        <div class="s-row"><span>Logged in</span><span class="v2-val" id="mUser" data-noi18n>&ndash;</span></div>
+        <div class="s-row"><span>Connection</span><span class="v2-val" id="mConn">&ndash;</span></div>
+        <div class="s-row"><span>Automatic logout</span><span class="v2-val">after 8 h without use</span></div>
+        <div class="s-row"><span class="btns"><a class="btn btn-ghost btn-sm" href="/system#access">Change password</a></span><a class="btn btn-sm" href="/logout">Log out</a></div>
+      </div>
+    </details>
+    <details class="s-sec" open>
+      <summary>Appearance</summary>
+      <div class="s-body">
+        <div class="s-row"><label for="langSel">Language</label><select class="lang-sel" id="langSel" onchange="setLang(this.value)" data-noi18n>
+          <option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></div>
+        <div class="s-row"><span>Dark mode</span><span class="opt" role="group" aria-label="Dark mode">
+          <button type="button" data-set-theme="dark" onclick="setTheme('dark')">On</button><button type="button" data-set-theme="light" onclick="setTheme('light')">Off</button></span></div>
+        <div class="s-row"><span>Color theme</span><span class="opt" role="group" aria-label="Color theme">
+          <button type="button" data-set-accent="blue" onclick="setAccent('blue')"><i class="swatch blue"></i><span>Blue</span></button><button type="button" data-set-accent="red" onclick="setAccent('red')"><i class="swatch red"></i><span>Red</span></button></span></div>
+        <div class="s-row"><span>Scaling</span><span class="opt" role="group" aria-label="Scaling">
+          <button type="button" data-set-zoom="1" onclick="setZoom(1)">100 %</button><button type="button" data-set-zoom="1.15" onclick="setZoom(1.15)">115 %</button><button type="button" data-set-zoom="1.3" onclick="setZoom(1.3)">130 %</button><button type="button" data-set-zoom="1.5" onclick="setZoom(1.5)">150 %</button></span></div>
+        <div class="s-row"><span>Page width</span><span class="opt" role="group" aria-label="Page width">
+          <button type="button" data-set-width="full" onclick="setWidth('full')">Window</button><button type="button" data-set-width="fixed" onclick="setWidth('fixed')">Limited</button></span></div>
+        <p class="s-note">Dark mode, scaling and page width are remembered by this browser, the color theme applies to all devices.</p>
+      </div>
+    </details>
+    <details class="s-sec" open>
+      <summary>Pages</summary>
+      <div class="s-body">
+__MENU_PAGES__
+      </div>
+    </details>
+    <details class="s-sec" open>
+      <summary>This page</summary>
+      <div class="s-body" id="menuThis"><p class="s-note">&ndash;</p></div>
+    </details>
+    <details class="s-sec">
+      <summary>Quick access</summary>
+      <div class="s-body">
+        <div class="q-grid">
+__QUICK__
+        </div>
+        <p class="s-note">The read API (<code>/api/data</code>) needs no login, also via http.</p>
+      </div>
+    </details>
+    <details class="s-sec">
+      <summary>Info</summary>
+      <div class="s-body">
+        <div class="s-row"><span>Device</span><span class="v2-val" id="mDev" data-noi18n>M5Stack &middot; __TAGLINE__</span></div>
+        <div class="s-row"><span>Firmware</span><span class="v2-val" id="mFw" data-noi18n>&ndash;</span></div>
+        <div class="s-row"><span>Address</span><span class="v2-val" id="mIp" data-noi18n>&ndash;</span></div>
+        <div class="s-row"><span>Running for</span><span class="v2-val" id="mUp">&ndash;</span></div>
+        <div class="s-row"><span>Application</span><span class="v2-val" data-noi18n>__APP__</span></div>
+      </div>
+    </details>
+    <p class="s-note">Network, access, display and restart are on the page System.</p>
+  </div>
+  <div class="settings-footer">__COPYRIGHT__</div>
+</aside>
+
+<main class="container">
+<div class="card stack">
+  <div class="page-head">
+    <div>
+      <h2>__PN__<span>__HEADING__</span></h2>
+      <p class="sub"><span>__SUB__</span></p>
+    </div>
+    <div class="pills" id="pills"><span id="net-badge" class="pill"><i>&middot;</i>WiFi</span></div>
+  </div>
+<div class="wrap">

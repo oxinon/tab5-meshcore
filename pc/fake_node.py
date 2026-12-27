@@ -1,0 +1,218 @@
+"""
+Simulated MeshCore node for tests and for trying things out on the PC: speaks the part of the companion protocol that the
+messenger uses. Serves one client at a time and drops the old one for a new one, like the firmware does.
+
+  python3 pc/fake_node.py [port]      runs until Ctrl-C; answers in channel "#test" and to direct messages
+"""
+import asyncio
+import hashlib
+import struct
+import sys
+import time
+
+PUBLIC = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
+
+
+def name_key(name):
+    return hashlib.sha256(name.encode()).digest()[:16]
+
+
+def pubkey(i):
+    return bytes([0xA0 + i]) + hashlib.sha256(b"node%d" % i).digest()[1:]
+
+
+class FakeNode:
+    def __init__(self):
+        self.connections = 0
+        self.mute = set()                   # command codes that get no answer ("all" = none)
+        self.refuse = {}                    # command code -> error code
+        self.commands = []                  # received frames
+        self.sent = []                      # texts of messages: ("dm", key6, text) | ("channel", slot, text)
+        self.version = 14
+        self.name = "Büro Node"
+        self.tx_power = 20
+        self.scope = ""
+        self.channels = {0: ("Public", PUBLIC), 1: ("#test", name_key("#test")), 7: ("Familie", b"K" * 16)}
+        self.contacts = {}                  # i -> [name, type, last advert, path length, lastmod]
+        self.queue = []                     # messages the node has kept
+        self.ack_after = 0.15               # seconds until a direct message is confirmed, None = never
+        self.echo = False
+        self.writer = None
+        self.server = None
+        self.port = 0
+        now = int(time.time())
+        for i, (n, t, age, path) in enumerate((("Alice", 1, 60, 0), ("Jörg Süd 🚲", 1, 4000, 2), ("RP-Turm", 2, 300, 1), ("Raum Nord", 3, 90000, 255),
+                                              ("Wetter Dach", 4, 700, 3))):
+            self.contacts[i] = [n, t, now - age, path, now - age]
+
+    # ---- frames
+    def contact(self, i, code=3):
+        n, t, seen, path, mod = self.contacts[i]
+        return (bytes([code]) + pubkey(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, 0, 0, mod))
+
+    @staticmethod
+    def dm(i, text, sent=0, path=255, snr=None):
+        head = b"\x07" if snr is None else bytes([16, int(snr * 4) & 255, 0, 0])
+        return head + pubkey(i)[:6] + bytes([path, 0]) + struct.pack("<I", sent) + (text if isinstance(text, bytes) else text.encode())
+
+    @staticmethod
+    def channel(slot, text, sent=0, path=2, snr=None):
+        head = b"\x08" if snr is None else bytes([17, int(snr * 4) & 255, 0, 0])
+        return head + bytes([slot, path, 0]) + struct.pack("<I", sent) + (text if isinstance(text, bytes) else text.encode())
+
+    def push(self, frame):
+        if self.writer:
+            self.writer.write(b">" + struct.pack("<H", len(frame)) + frame)
+
+    def incoming(self, frame):
+        """A message arrives over the air."""
+        self.queue.append(frame)
+        self.push(b"\x83")
+
+    def kick(self):
+        if self.writer:
+            self.writer.close()
+
+    # ---- commands
+    def answer(self, d):
+        c = d[0]
+        if c in self.refuse:
+            return [bytes([1, self.refuse[c]])]
+        if c == 1:
+            return [bytes([5, 1, self.tx_power, 22]) + pubkey(20) + bytes(12) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + self.name.encode()]
+        if c == 22:
+            return [bytes([13, self.version, 175, 40]) + bytes(4) + b"03-Dec-2026\0" + b"Heltec V4".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0") + bytes(2)]
+        if c == 5:
+            return [b"\x09" + struct.pack("<I", int(time.time()))]
+        if c == 20:
+            return [b"\x0c" + struct.pack("<H", 3982)]
+        if c == 31:
+            if d[1] >= 40:
+                return [b"\x01\x02"]
+            n, k = self.channels.get(d[1], ("", bytes(16)))
+            return [bytes([18, d[1]]) + n.encode().ljust(32, b"\0") + k]
+        if c == 32:
+            n = d[2:34].split(b"\0")[0].decode()
+            self.channels.pop(d[1], None)
+            if n:
+                self.channels[d[1]] = (n, d[34:50])
+            return [b"\0"]
+        if c == 4:
+            since = struct.unpack("<I", d[1:5])[0] if len(d) >= 5 else 0
+            lst = [i for i, x in sorted(self.contacts.items()) if x[4] > since]
+            newest = max([self.contacts[i][4] for i in lst] or [0])
+            return [b"\x02" + struct.pack("<I", len(lst))] + [self.contact(i) for i in lst] + [b"\x04" + struct.pack("<I", newest)]
+        if c in (13, 15):
+            for i in list(self.contacts):
+                if pubkey(i) == d[1:33]:
+                    if c == 15:
+                        del self.contacts[i]
+                    else:
+                        self.contacts[i][3] = 255
+                    return [b"\0"]
+            return [b"\x01\x02"]
+        if c == 2:
+            text = d[13:].decode()
+            self.sent.append(("dm", d[7:13], text))
+            code = hashlib.sha256(d).digest()[:4]
+            loop = asyncio.get_running_loop()
+            if self.ack_after is not None:
+                loop.call_later(self.ack_after, self.push, b"\x82" + code + struct.pack("<I", 420))
+            if self.echo:
+                i = next((i for i in self.contacts if pubkey(i)[:6] == d[7:13]), None)
+                if i is not None:
+                    loop.call_later(1.5, self.incoming, self.dm(i, "Echo: " + text, int(time.time()), 1, 7.5))
+            return [b"\x06\x01" + code + struct.pack("<I", 500)]
+        if c == 3:
+            text = d[7:].decode()
+            self.sent.append(("channel", d[2], text))
+            if self.echo:
+                asyncio.get_running_loop().call_later(1.5, self.incoming, self.channel(d[2], "Alice: Gehört, @[{}]: {}".format(self.name, text), int(time.time()), 2, -3.25))
+            return [b"\0"]
+        if c == 10:
+            return [self.queue.pop(0) if self.queue else b"\x0a"]
+        if c == 7:
+            return [b"\0"]
+        if c == 8:
+            self.name = d[1:].decode()
+            return [b"\0"]
+        if c == 12:
+            self.tx_power = d[1]
+            return [b"\0"]
+        if c == 63:
+            self.scope = d[1:32].split(b"\0")[0].decode() if len(d) > 1 else ""
+            return [b"\0"]
+        if c == 64:
+            return [b"\x1c" + self.scope.encode().ljust(31, b"\0") + bytes(16) if self.scope else b"\x1c"]
+        if c == 66:
+            if self.version < 14:
+                return [b"\x01\x01"]
+            cmd = d[1:].decode()
+            return [b"\x1d" + {"get wifi.status": "> connected", "get wifi.ssid": "> Heimnetz", "get wifi.ip": "> 192.0.2.9", "ver": "v1.19.0"}.get(
+                cmd, "OK" if cmd.startswith("set ") else "Unknown command").encode()]
+        if c == 36:
+            tag = d[1:5]
+            asyncio.get_running_loop().call_later(0.2, self.push, bytes([0x89, 0, 2, 0]) + tag + bytes(4) + b"\xa2\x3f" + bytes([22, 0xF6, 30]))
+            return [b"\x06\0" + tag + struct.pack("<I", 800)]
+        if c == 19:
+            asyncio.get_running_loop().call_later(0.05, self.kick)
+            return []
+        return [b"\x01\x01"]
+
+    async def _client(self, reader, writer):
+        self.connections += 1
+        if self.writer:
+            self.writer.close()
+        self.writer = writer
+        try:
+            while True:
+                head = await reader.readexactly(3)
+                d = await reader.readexactly(head[1] | head[2] << 8)
+                self.commands.append(d)
+                if d[0] in self.mute or "all" in self.mute:
+                    continue
+                for f in self.answer(d):
+                    writer.write(b">" + struct.pack("<H", len(f)) + f)
+        except (asyncio.IncompleteReadError, ConnectionError, OSError):
+            pass
+        finally:
+            writer.close()
+
+    async def start(self, port=0):
+        self.server = await asyncio.start_server(self._client, "127.0.0.1", port)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def stop(self):
+        self.server.close()
+        self.kick()
+        await asyncio.sleep(0.02)
+
+
+def demo_messages(node):
+    """Some conversation for pictures and for trying things out."""
+    now = int(time.time())
+    C, D = node.channel, node.dm
+    node.queue += [
+        C(0, "Bergfunk: Moin zusammen, ist jemand aus Norddorf da?", now - 7200, 3, 4.5),
+        C(0, "Jörg Süd 🚲: Moin! Ich höre dich über zwei Repeater. Grüße aus Südstadt, schöne Feiertage 👍", now - 7000, 2, 6.25),
+        C(1, "Alice: Test 1 2 3", now - 5000, 1, 9.0),
+        C(1, "Bastler: Büro Node, kommst du durch? Hier ist der Link zur Anleitung: https://example.org/a/very/long/address/that/does/not/fit/in/one/line", now - 4000, 4, -7.5),
+        C(7, "Mama: Essen ist um 18 Uhr fertig", now - 3000, 255, 11.0),
+        D(0, "Hallo, hast du das neue Gerät schon aufgebaut?", now - 2500, 255, 10.5),
+        D(1, "Übrigens: Der Repeater am Turm läuft wieder. Außerdem brauchen wir für den Mast noch größere Schellen.", now - 900, 2, 3.0),
+    ]
+
+
+if __name__ == "__main__":
+    async def run():
+        n = await FakeNode().start(int(sys.argv[1]) if len(sys.argv) > 1 else 5000)
+        n.echo = True
+        demo_messages(n)
+        print("simulated node on 127.0.0.1:{}".format(n.port))
+        while True:
+            await asyncio.sleep(3600)
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass

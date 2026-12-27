@@ -1,0 +1,892 @@
+"""
+Display pages of Tab5 MeshCore: "chats" (list and open conversation with keyboard), "contacts", "node".
+
+draw(d, name, cfg, full) is a generator (yield after a few drawing calls). DRAWN remembers what is on the screen; with
+full=False only what differs is drawn. So a refresh can be interrupted at any time (RESUMABLE).
+touch(name, x, y, cfg) -> True (refresh), "full" (draw the page again), ("goto", page), False.
+Texts on the device are English; the fonts are ASCII, umlauts are drawn by mesh_text.
+"""
+
+import app
+import display as disp
+import gfx
+import hal
+import keyboard
+import mesh_proto as P
+import mesh_store
+import ntp_clock
+import screens
+from gfx import CARD
+from mesh_text import draw as put, draw_right, fit, shown, tail, width, wrap
+
+ORDER = ["chats", "contacts", "node"]
+TITLES = {"chats": "Chats", "contacts": "Contacts", "node": "Node"}
+RESUMABLE = ("chats", "contacts", "node")
+
+TOP, NAV_Y, W = 64, 636, 1280              # as in screens (which imports this module, so it has no values yet)
+SIDE_X, SIDE_W = 1128, 136                  # column with buttons on the right
+LIST_W = SIDE_X - 32
+BTN_H = 58
+OWN = 0x24384A                              # background of own messages
+READ_MS = 120000                            # an open conversation only counts as read if somebody is there
+CONFIRM_MS = 5000
+
+DRAWN = {}
+KB = keyboard.Keyboard()
+S = {"chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
+     "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None}
+DRAFTS = {}
+HITS = []                                   # (y, height, message) of the open conversation
+_LAYOUT = {}                                # message id -> lines, for the open conversation
+
+
+def _refresh(ms=0):
+    screens.REFRESH_AT[0] = hal.ticks_add(hal.ticks_ms(), ms)
+
+
+app.ON_CHANGE.append(_refresh)
+
+
+def shows_seconds(name):
+    return False
+
+
+def on_nav(name):
+    """A page was chosen in the navigation: start with its list."""
+    if S["keep"]:                           # coming from a contact: show the conversation
+        S["keep"] = False
+        return
+    _close_chat()
+    S.update(page=0, contact=None, searching=False, sure=None)
+    if name != "contacts":
+        S.update(c_page=0, query="")
+
+
+def _close_chat():
+    S.update(chat=None, typing=False, scroll=0, ask=None)
+    _LAYOUT.clear()
+
+
+def open_chat(chat_id, typing=False):
+    _close_chat()
+    S.update(chat=chat_id, typing=typing, touched=hal.ticks_ms())
+    KB.reset(shift=not DRAFTS.get(chat_id))
+    app.M.read(chat_id)
+
+
+def _run(coro, page=True):
+    """Starts an action; its result is shown for a few seconds."""
+    async def job():
+        ok, text = await coro
+        if page:
+            S["toast"] = (shown(text), ok, hal.ticks_add(hal.ticks_ms(), 6000))
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _toast():
+    t = S["toast"]
+    if t and hal.ticks_diff(t[2], hal.ticks_ms()) <= 0:
+        t = S["toast"] = None
+    return t
+
+
+# ---------------------------------------------------------------------
+# Drawing helpers: draw only what has changed
+# ---------------------------------------------------------------------
+def _new(key, sig):
+    """Has this part of the page to be drawn? Remembers it as drawn."""
+    if DRAWN.get(key) == sig:
+        return False
+    DRAWN[key] = sig
+    return True
+
+
+def _button(d, key, box, label, active=False, color=None, off=False):
+    if not _new(key, (box, label, active, color, off)):
+        return
+    x, y, w, h = box
+    fill = (color or disp.ACCENT) if active else disp.BUTTON
+    d.rect(x, y, w, h, disp.BLACK, fill=True)
+    d.round_rect(x, y, x + w, y + h, 12, fill)
+    col = gfx.ink(fill) if active else disp.FG_FAINT if off else color or disp.FG
+    put(d, label, x + (w - width(d, label)) // 2, y + h // 2 - 14, col, bg=fill)
+
+
+def _line(d, key, x, y, w, text, color=disp.FG, size="small", bg=disp.BLACK, right=""):
+    """One line of text, overwrites what was there."""
+    if not _new(key, (x, y, w, text, color, size, right)):
+        return
+    d.rect(x, y, w, d.line_height(size), bg, fill=True)
+    rw = 0
+    if right:
+        rw = width(d, right, size) + 16
+        draw_right(d, right, x + w, y, disp.FG_DIM, size, bg)
+    put(d, fit(d, text, size, w - rw), x, y, color, size, bg)
+
+
+def _when(ts, cfg):
+    """14:05 today, otherwise 24.12."""
+    g = cfg.get("general") or {}
+    lt = ntp_clock.local_time_from_epoch(ts - ntp_clock._EPOCH_OFFSET, g)
+    now = ntp_clock.local_time(cfg)[0]
+    if lt[:3] == now[:3]:
+        return "{:02d}:{:02d}".format(lt[3], lt[4])
+    return "{:02d}.{:02d}.".format(lt[2], lt[1])
+
+
+def _age(ts):
+    if not ts:
+        return "never"
+    s = int(ntp_clock.unix_time()) - ts
+    if s < 90:
+        return "now"
+    if s < 5400:
+        return "{} min".format(s // 60)
+    if s < 172800:
+        return "{} h".format(s // 3600)
+    return "{} d".format(s // 86400)
+
+
+def _route(hops):
+    return "no route yet" if hops is None else "direct" if hops == 0 else "{} hop{}".format(hops, "" if hops == 1 else "s")
+
+
+# ---------------------------------------------------------------------
+def draw(d, name, cfg, full=True):
+    if full:
+        DRAWN.clear()
+    # A sub-page was opened or closed by an action: the parts are elsewhere now
+    view = (name, S["chat"], S["contact"])
+    if DRAWN.get("view") not in (None, view):
+        DRAWN.clear()
+        for i in range(4):
+            d.clear_rect(0, TOP + i * 143, W, 143)
+            yield
+    DRAWN["view"] = view
+    KB.layout = app._chat(cfg).get("layout", "de")
+    if name == "chats":
+        yield from (_conversation(d, cfg) if S["chat"] else _chats(d, cfg))
+    elif name == "contacts":
+        yield from (_contact(d, cfg) if S["contact"] else _contacts(d, cfg))
+    elif name == "node":
+        yield from _node(d, cfg)
+
+
+def touch(name, x, y, cfg):
+    S["touched"] = hal.ticks_ms()
+    if name == "chats":
+        return _touch_conversation(x, y) if S["chat"] else _touch_chats(x, y)
+    if name == "contacts":
+        return _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
+    if name == "node":
+        return _touch_node(x, y)
+    return False
+
+
+# ---------------------------------------------------------------------
+# Clock page, right side: node (tap: page Node) and latest messages (tap: conversation)
+# ---------------------------------------------------------------------
+CC_X, CC_W = 648, 608
+CC_NODE = (CC_X, TOP + 16, CC_W, 204)
+CC_MSG = (CC_X, TOP + 236, CC_W, 320)
+CC_ROWS, CC_ROW_H = 3, 86
+CC_ROW_Y = CC_MSG[1] + 54
+CC_CHATS = []                               # chats of the rows on the screen
+_CC = {"key": None, "node": None, "msgs": ()}
+AMBER, RED = 0xF5B942, 0xFF5555
+CC_STATE = {"online": ("Online", disp.UP), "connecting": ("Connecting ...", AMBER), "loading": ("Loading ...", AMBER),
+            "displaced": ("In use elsewhere", RED), "lost": ("Not reachable", RED), "off": ("No node", disp.FG_DIM)}
+
+
+def _latest():
+    """The latest received messages of all chats: [(chat id, name, message, unread)]"""
+    M = app.M
+    # Before the first connection the channels are not known: then everything that is stored
+    ids = M.chat_list() if M.channels else list(M.store.chats)
+    found = []
+    for cid in ids:
+        c = M.store.chats.get(cid)
+        n = 0
+        for m in reversed(c["msgs"] if c else ()):
+            if not m["own"]:
+                found.append((m["id"], cid, m, m["id"] > c["read"] and c["unread"] > 0))
+                n += 1
+                if n == CC_ROWS:
+                    break
+    found.sort(key=lambda f: -f[0])
+    return [(cid, M.chat_name(cid) or M.store.chats[cid]["name"] or "Channel", m, new) for _i, cid, m, new in found[:CC_ROWS]]
+
+
+def _node_facts():
+    """-> (name, state, colour, battery or None, lines)"""
+    M = app.M
+    label, color = CC_STATE.get(M.state, CC_STATE["off"])
+    if M.state == "off":
+        return "MeshCore", label, color, None, ("Enter its address in the web", "interface, page Node")
+    if M.state in ("lost", "displaced"):
+        lines = ("Trying again ...", "") if M.state == "lost" else ("Another network client is", "using the node")
+        return M.info.get("name") or "MeshCore", label, color, None, lines
+    now = int(ntp_clock.unix_time())
+    heard = sum([1 for c in M.contacts.values() if c["seen"] and now - c["seen"] < 86400])
+    lines = ("{} contacts, {} heard today".format(len(M.contacts), heard) if M.contacts else "",
+             "Messages could not be saved" if M.store.error else "")
+    return M.info.get("name") or "MeshCore", label, color, M.battery if M.online else None, lines
+
+
+def clock_cards(d, cfg, full):
+    if full:
+        DRAWN.clear()
+        _CC["key"] = None
+    M = app.M
+    key = (M.ver, hal.ticks_ms() // 10000)          # the page is refreshed every second, the contacts are many
+    if _CC["key"] != key:
+        _CC.update(key=key, node=_node_facts(), msgs=_latest())
+        yield
+    # ---- node
+    x, y, w, h = CC_NODE
+    if _new("cc_node", _CC["node"]):
+        name, label, color, bat, lines = _CC["node"]
+        d.round_rect(x, y, x + w, y + h, 16, CARD)
+        d.round_rect(x, y + 14, x + 6, y + h - 14, 3, color)
+        yield
+        # battery: outline, filled from the bottom
+        bx, by, bw, bh = x + 36, y + 44, 64, 124
+        pct = max(0, min(100, bat[1])) if bat else 0
+        bcol = disp.UP if pct >= 40 else AMBER if pct >= 15 else RED
+        d.round_rect(bx + 18, by - 12, bx + bw - 18, by + 6, 5, disp.FG_FAINT)
+        d.round_rect(bx, by, bx + bw, by + bh, 12, disp.FG_FAINT)
+        d.round_rect(bx + 4, by + 4, bx + bw - 4, by + bh - 4, 9, CARD)
+        yield
+        if bat:
+            fh = max(6, (bh - 16) * pct // 100)
+            d.rect(bx + 8, by + bh - 8 - fh, bw - 16, fh, bcol, fill=True)
+        tx = bx + bw + 32
+        tw = x + w - 24 - tx
+        rw = 0
+        if bat:
+            t = "{} %  {:.2f} V".format(pct, bat[0])
+            rw = width(d, t) + 16
+            draw_right(d, t, x + w - 24, y + 20, disp.FG_DIM, "small", CARD)
+            yield
+        put(d, fit(d, shown(name), "small", tw - rw), tx, y + 20, disp.ACCENT, "small", CARD)
+        yield
+        d.text(label, tx, y + 58, color, size=d.fit_size(label, "large", tw), bg=CARD)
+        yield
+        for i, t in enumerate(lines):
+            put(d, fit(d, t, "small", tw), tx, y + 124 + i * 34, disp.FG_DIM, "small", CARD)
+            yield
+    # ---- latest messages
+    x, y, w, h = CC_MSG
+    if _new("cc_box", 1):
+        d.round_rect(x, y, x + w, y + h, 16, CARD)
+        yield
+        d.text("LATEST MESSAGES", x + 28, y + 16, disp.ACCENT, size="small", bg=CARD)
+        yield
+    msgs = _CC["msgs"]
+    CC_CHATS[:] = [m[0] for m in msgs]
+    for i in range(CC_ROWS):
+        ry = CC_ROW_Y + i * CC_ROW_H
+        if i >= len(msgs):
+            text = "No messages yet" if i == 0 else ""
+            if _new(("cc", i), text):
+                d.rect(x + 12, ry, w - 24, CC_ROW_H - 4, CARD, fill=True)
+                if text:
+                    d.text(text, x + 28, ry + 20, disp.FG_DIM, size="small", bg=CARD)
+                yield
+            continue
+        cid, name, m, new = msgs[i]
+        when = _when(m["ts"], cfg)
+        if not _new(("cc", i), (m["id"], name, when, new)):
+            continue
+        d.rect(x + 12, ry, w - 24, CC_ROW_H - 4, CARD, fill=True)
+        d.hline(x + 28, ry, w - 52, gfx.CARD_LINE)
+        if new:
+            d.rect(x + 12, ry + 10, 5, CC_ROW_H - 24, disp.ACCENT, fill=True)
+        yield
+        draw_right(d, when, x + w - 24, ry + 12, disp.FG_DIM, "tiny", CARD)
+        put(d, fit(d, shown(name), "small", w - 170), x + 28, ry + 8, disp.FG_DIM, "small", CARD)
+        yield
+        put(d, fit(d, shown(P.cut(m["text"], 120)), "small", w - 52), x + 28, ry + 42, disp.FG if new else disp.FG_DIM, "small", CARD)
+        yield
+
+
+def touch_clock(x, y):
+    if gfx.hit(CC_NODE, x, y, 6):
+        return "goto", "node"
+    if not gfx.hit(CC_MSG, x, y, 6):
+        return False
+    i = (y - CC_ROW_Y) // CC_ROW_H
+    if 0 <= i < len(CC_CHATS) and CC_CHATS[i] in app.M.chat_list():
+        open_chat(CC_CHATS[i])
+        S["keep"] = True
+    return "goto", "chats"
+
+
+# ---------------------------------------------------------------------
+# List of chats
+# ---------------------------------------------------------------------
+ROW_H, ROWS = 80, 7
+SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 116, SIDE_W, 96), (SIDE_X, NAV_Y - 74, SIDE_W, 66)]
+
+
+def _preview(cid):
+    c = app.M.store.chats.get(cid)
+    if not c or not c["msgs"]:
+        return "No messages yet", None, 0, False
+    m = c["msgs"][-1]
+    return ("Me: " if m["own"] else "") + shown(P.cut(m["text"], 120)), m["ts"], c["unread"], c["mention"]
+
+
+def _pages(n, rows, key):
+    last = max(0, (n - 1) // rows)
+    S[key] = max(0, min(S[key], last))
+    return last
+
+
+def _side(d, page, last):
+    _button(d, "up", SIDE[0], "Up", off=page == 0)
+    _button(d, "down", SIDE[1], "Down", off=page >= last)
+    _line(d, "page", SIDE_X, TOP + 224, SIDE_W, "{} / {}".format(page + 1, last + 1), disp.FG_DIM)
+
+
+def _chats(d, cfg):
+    M = app.M
+    ids = M.chat_list()
+    last = _pages(len(ids), ROWS, "page")
+    _side(d, S["page"], last)
+    yield
+    _button(d, "all", SIDE[2], "All read", off=not M.unread()[0])
+    yield
+    first = S["page"] * ROWS
+    for i in range(ROWS):
+        y = TOP + 6 + i * ROW_H
+        cid = ids[first + i] if first + i < len(ids) else None
+        if cid is None:
+            text = ""
+            if not ids and i == 0:
+                text = shown(M.text) if M.state != "online" else "No channels on the node"
+            if _new(("row", i), text):
+                d.clear_rect(16, y, LIST_W + 8, ROW_H - 6)
+                if text:
+                    put(d, fit(d, text, "small", LIST_W - 40), 40, y + 24, disp.FG_DIM)
+                yield
+            continue
+        text, ts, unread, mention = _preview(cid)
+        dm = mesh_store.is_dm(cid)
+        sig = (cid, M.chat_name(cid), text, _when(ts, cfg) if ts else "", unread, mention)
+        if not _new(("row", i), sig):
+            continue
+        d.rect(16, y, LIST_W, ROW_H - 6, CARD, fill=True)
+        d.rect(16, y, 6, ROW_H - 6, disp.ACCENT if unread else disp.UP if dm else disp.FG_FAINT, fill=True)
+        yield
+        xr = 16 + LIST_W - 20
+        if sig[3]:
+            draw_right(d, sig[3], xr, y + 8, disp.FG_DIM, "tiny", CARD)
+        put(d, fit(d, shown(sig[1]), "small", LIST_W - 160), 40, y + 7, disp.FG, "small", CARD)
+        yield
+        room = LIST_W - 60
+        if unread:
+            left = gfx.chip(d, xr, y + 34, ("@ " if mention else "") + str(unread), disp.ACCENT)
+            room = left - 60
+        put(d, fit(d, text, "small", room), 40, y + 39, disp.FG if unread else disp.FG_DIM, "small", CARD)
+        yield
+
+
+def _touch_chats(x, y):
+    M = app.M
+    ids = M.chat_list()
+    if x >= SIDE_X - 10:
+        for i, step in ((0, -1), (1, 1)):
+            if gfx.hit(SIDE[i], x, y, 6):
+                S["page"] += step
+                _pages(len(ids), ROWS, "page")
+                return True
+        if gfx.hit(SIDE[2], x, y, 6):
+            M.read_all()
+            return True
+        return False
+    i = (y - TOP - 6) // ROW_H
+    n = S["page"] * ROWS + i
+    if 0 <= i < ROWS and n < len(ids):
+        open_chat(ids[n])
+        return "full"
+    return False
+
+
+# ---------------------------------------------------------------------
+# Conversation
+# ---------------------------------------------------------------------
+KB_Y = NAV_Y - keyboard.HEIGHT              # 388
+HEAD_H = 24
+TEXT_H = 30
+GAP = 10
+BACK = (16, TOP + 6, 120, 54)
+AREA_Y = TOP + 66
+TEXT_W = 840
+
+
+def _input_y():
+    return (KB_Y if S["typing"] else NAV_Y) - BTN_H - 6
+
+
+def _area_h():
+    return _input_y() - 6 - AREA_Y
+
+
+def _split(m, dm):
+    """-> (sender, text); in channels the name stands in front of the text"""
+    if m["own"]:
+        return "Me", m["text"]
+    if not dm:
+        i = m["text"].find(": ")
+        if 0 < i <= 40:
+            return m["text"][:i], m["text"][i + 2:]
+    return m["from"], m["text"]
+
+
+def _status(m):
+    if m["own"]:
+        s = {"pending": "sending ...", "delivered": "delivered", "unconfirmed": "not confirmed", "failed": "not sent"}.get(m["status"], "sent")
+        if m["note"] and m["status"] in ("delivered", "failed"):
+            s += " (" + m["note"] + ")"
+        if m["status"] in ("unconfirmed", "failed"):
+            s += " - tap to send again"
+        return s
+    out = _route(m["hops"]) if m["hops"] is not None else ""
+    if m["snr"] is not None:
+        out += (", " if out else "") + "SNR {:.1f}".format(m["snr"])
+    return out
+
+
+def _rows(d, msgs, dm, cfg, need):
+    """Rows of the newest messages until `need` pixels are filled, from the bottom to the top (generator, fills _BUF).
+    Row: (height, kind, own, width, left, right, color, message)"""
+    del _BUF[:]
+    h = 0
+    for m in reversed(msgs):
+        sender, text = _split(m, dm)
+        lines = _LAYOUT.get(m["id"])
+        if lines is None:
+            lines = _LAYOUT[m["id"]] = wrap(d, shown(text), "small", TEXT_W)
+            yield
+        left, right = shown(sender) + "   " + _when(m["ts"], cfg), _status(m)
+        left = fit(d, left, "tiny", TEXT_W // 2)
+        w = max([width(d, ln) for ln in lines] + [width(d, left, "tiny") + width(d, right, "tiny") + 40]) + 32
+        col = disp.ALERT_RED if m["status"] == "failed" else disp.AMBER if m["status"] == "unconfirmed" or m["mention"] else disp.FG_DIM
+        for ln in reversed(lines):
+            _BUF.append((TEXT_H, "text", m["own"], w, ln, "", disp.FG, m))
+        _BUF.append((HEAD_H, "head", m["own"], w, left, right, col, m))
+        _BUF.append((GAP, "gap", False, 0, "", "", 0, None))
+        h += len(lines) * TEXT_H + HEAD_H + GAP
+        if h >= need:
+            break
+    S["total"] = h
+
+
+_BUF = []
+
+
+def _conversation(d, cfg):
+    M = app.M
+    cid = S["chat"]
+    dm = mesh_store.is_dm(cid)
+    chat = M.store.chats.get(cid)
+    msgs = list(chat["msgs"]) if chat else []
+    if chat and chat["unread"] and S["scroll"] == 0 and hal.ticks_diff(hal.ticks_ms(), S["touched"] or 0) < READ_MS:
+        M.read(cid)
+    # head
+    _button(d, "back", BACK, "Back")
+    if dm:
+        c = M.contact_of(cid)
+        info = (P.TYPES.get(c["type"], "") + ", " + _route(c["hops"])) if c else "unknown sender"
+    else:
+        info = "Channel"
+    _line(d, "title", 160, TOP + 20, SIDE_X - 190, shown(M.chat_name(cid)), disp.ACCENT,
+          right=info if M.online else shown("not connected"))
+    yield
+    # messages
+    area = _area_h()
+    yield from _rows(d, msgs, dm, cfg, S["scroll"] + area + 200)
+    S["scroll"] = max(0, min(S["scroll"], S["total"] - area))
+    _button(d, "older", (SIDE_X, TOP + 6, SIDE_W, 54), "Older", off=S["scroll"] >= S["total"] - area)
+    _button(d, "newer", (SIDE_X, TOP + 66, SIDE_W, 54), "Newer", off=S["scroll"] == 0)
+    yield
+    y = AREA_Y + min(area, S["total"]) + S["scroll"]
+    view = []
+    for r in _BUF:
+        y -= r[0]
+        if y < AREA_Y:
+            break
+        if y + r[0] <= AREA_Y + area:
+            view.append((y, r))
+    view.reverse()
+    grid = [(yy, r[0]) for yy, r in view]
+    if not msgs:
+        grid = ["empty"]
+    if DRAWN.get("grid") != (grid, area):               # rows moved: start with an empty area
+        for k in [k for k in DRAWN if isinstance(k, tuple) and k[0] == "msg"]:
+            del DRAWN[k]
+        DRAWN["grid"] = None
+        h = area
+        while h > 0:
+            d.clear_rect(0, AREA_Y + area - h, SIDE_X - 8, min(h, 150))
+            h -= 150
+            yield
+        DRAWN["grid"] = (grid, area)
+        if not msgs:
+            put(d, "No messages yet", 40, AREA_Y + 20, disp.FG_DIM)
+    HITS[:] = [(yy, r[0], r[7]) for yy, r in view if r[7] is not None]
+    for yy, r in view:
+        hh, kind, own, w, left, right, col, m = r
+        if kind == "gap" or not _new(("msg", yy), r[1:7]):
+            continue
+        x = SIDE_X - 24 - w if own else 16
+        bg = OWN if own else CARD
+        d.clear_rect(0, yy, SIDE_X - 8, hh)
+        d.rect(x, yy, w, hh, bg, fill=True)
+        if kind == "head":
+            put(d, left, x + 16, yy + 4, disp.ACCENT if not own else disp.FG_DIM, "tiny", bg)
+            draw_right(d, right, x + w - 16, yy + 4, col, "tiny", bg)
+        else:
+            put(d, left, x + 16, yy + 1, col, "small", bg)
+        yield
+    yield from _input(d, cid)
+    if S["typing"]:
+        yield from KB.draw(d, KB_Y, DRAWN)
+        if KB.pressed is not None:                      # take the highlight away again
+            KB.pressed = None
+            _refresh(150)
+
+
+def _input(d, cid):
+    M = app.M
+    y = _input_y()
+    why = M.can_write(cid)
+    if S["ask"] is not None:
+        if "extra" not in DRAWN:
+            d.rect(16, y, SIDE_X - 28, BTN_H, disp.BLACK, fill=True)
+        _button(d, "field", (16, y, 640, BTN_H), "Send this message again?", off=True)
+        _button(d, "extra", (668, y, 448, BTN_H), "Send again", active=True)
+        yield
+        _button(d, "send", (SIDE_X, y, SIDE_W, BTN_H), "Cancel")
+        yield
+        return
+    DRAWN.pop("extra", None)
+    text = DRAFTS.get(cid, "")
+    left = M.max_bytes(cid) - len(text.encode())
+    hint = shown(why) if why else "Tap here to write"
+    sig = (y, text, left, hint, S["typing"])
+    w = SIDE_X - 28
+    if _new("field", sig):
+        d.rect(16, y, w, BTN_H, disp.BLACK, fill=True)
+        d.round_rect(16, y, 16 + w, y + BTN_H, 12, disp.ACCENT if S["typing"] else disp.FG_FAINT)
+        d.round_rect(18, y + 2, 14 + w, y + BTN_H - 2, 10, disp.BLACK)
+        count = str(left)
+        draw_right(d, count, w, y + 18, disp.ALERT_RED if left < 0 else disp.FG_DIM, "tiny")
+        if text or S["typing"]:
+            t = tail(d, shown(text), "small", w - 120)
+            put(d, t, 36, y + 15, disp.FG)
+            if S["typing"]:
+                d.rect(38 + width(d, t + "." if t.endswith(" ") else t), y + 14, 2, 30, disp.ACCENT, fill=True)
+        else:
+            put(d, hint, 36, y + 15, disp.FG_DIM)
+        yield
+    ready = bool(text.strip()) and not why and left >= 0
+    _button(d, "send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
+    yield
+
+
+def _send(cid):
+    M = app.M
+    text = DRAFTS.get(cid, "").strip()
+    if not text or M.can_write(cid) or len(text.encode()) > M.max_bytes(cid):
+        return
+    DRAFTS.pop(cid, None)
+    S["scroll"] = 0
+    KB.reset()
+    _run(M.send(cid, text), page=False)
+
+
+def _touch_conversation(x, y):
+    M = app.M
+    cid = S["chat"]
+    iy = _input_y()
+    if S["typing"] and y >= KB_Y:
+        key = KB.touch(x, y, KB_Y)
+        if key == "DONE":
+            _send(cid)
+        elif key == "CLOSE":
+            S["typing"] = False
+        elif key:
+            DRAFTS[cid] = KB.apply(key, DRAFTS.get(cid, ""))
+        return "full" if key == "CLOSE" else True
+    if iy - 6 <= y < iy + BTN_H + 6:
+        if S["ask"] is not None:
+            if 660 <= x < SIDE_X - 6:
+                _run(M.resend(cid, S["ask"]), page=False)
+            S["ask"] = None
+            DRAWN.pop("field", None)
+        elif x >= SIDE_X - 6:
+            _send(cid)
+        elif not S["typing"] and not M.can_write(cid):
+            S["typing"] = True
+            KB.reset(shift=not DRAFTS.get(cid))
+        return True
+    if gfx.hit(BACK, x, y, 6):
+        _close_chat()
+        return "full"
+    if x >= SIDE_X - 10:
+        step = _area_h() - 60
+        if y < TOP + 63:
+            S["scroll"] += step
+        elif y < TOP + 126:
+            S["scroll"] = max(0, S["scroll"] - step)
+        return True
+    for yy, h, m in HITS:
+        if yy <= y < yy + h:
+            if m["own"]:
+                if m["status"] in ("failed", "unconfirmed"):
+                    S["ask"] = m["id"]
+                    return True
+            elif not mesh_store.is_dm(cid) and not M.can_write(cid):
+                name = _split(m, False)[0]              # answer: address the sender
+                if name and not DRAFTS.get(cid, "").strip():
+                    DRAFTS[cid] = "@[{}] ".format(name)
+                    S["typing"] = True
+                    KB.reset(shift=True)
+                    return True
+            break
+    return False
+
+
+# ---------------------------------------------------------------------
+# Contacts
+# ---------------------------------------------------------------------
+FILTERS = (("All", None), ("Chats", P.CHAT), ("Repeaters", P.REPEATER), ("Rooms", P.ROOM), ("Sensors", P.SENSOR))
+C_Y = TOP + 72
+C_ROW = 72
+
+
+def _c_rows():
+    return ((KB_Y - 4 if S["searching"] else NAV_Y - 2) - C_Y) // C_ROW
+
+
+def _filters():
+    return [(16 + i * 178, TOP + 8, 170, 54) for i in range(len(FILTERS))]
+
+
+def _found():
+    return app.M.contact_list(FILTERS[S["c_type"]][1], S["query"])
+
+
+def _contacts(d, cfg):
+    M = app.M
+    for i, box in enumerate(_filters()):
+        _button(d, ("filter", i), box, FILTERS[i][0], active=i == S["c_type"])
+        yield
+    label = shown(S["query"]) if S["query"] else "Search"
+    _button(d, "search", (912, TOP + 8, 200, 54), fit(d, label, "small", 180), active=S["searching"] or bool(S["query"]))
+    found = _found()
+    rows = _c_rows()
+    last = _pages(len(found), rows, "c_page")
+    _side(d, S["c_page"], last)
+    _line(d, "count", SIDE_X, TOP + 256, SIDE_W, "{}".format(len(found)), disp.FG_DIM)
+    yield
+    for i in range(rows):
+        y = C_Y + i * C_ROW
+        n = S["c_page"] * rows + i
+        if n >= len(found):
+            text = ""
+            if i == 0:
+                text = "Nothing found" if M.contacts else shown(M.text) if not M.online else "No contacts on the node"
+            if _new(("c", i), text):
+                d.clear_rect(16, y, LIST_W + 8, C_ROW)
+                put(d, text, 40, y + 20, disp.FG_DIM)
+                yield
+            continue
+        c = found[n]
+        sig = (c["key"], c["name"], c["type"], _route(c["hops"]), _age(c["seen"]))
+        if not _new(("c", i), sig):
+            continue
+        d.rect(16, y, LIST_W, C_ROW - 6, CARD, fill=True)
+        yield
+        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 560), 40, y + 19, disp.FG, "small", CARD)
+        put(d, P.TYPES.get(c["type"], "?"), 640, y + 19, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", CARD)
+        yield
+        put(d, sig[3], 790, y + 19, disp.FG_DIM, "small", CARD)
+        draw_right(d, sig[4], 16 + LIST_W - 20, y + 19, disp.FG_DIM, "small", CARD)
+        yield
+    if S["searching"]:
+        yield from KB.draw(d, KB_Y, DRAWN)
+        if KB.pressed is not None:
+            KB.pressed = None
+            _refresh(150)
+
+
+def _touch_contacts(x, y):
+    if S["searching"] and y >= KB_Y:
+        key = KB.touch(x, y, KB_Y)
+        if key in ("DONE", "CLOSE"):
+            S["searching"] = False
+            if key == "CLOSE":
+                S["query"] = ""
+            return "full"
+        if key:
+            S["query"] = KB.apply(key, S["query"])[:30]
+            S["c_page"] = 0
+        return True
+    for i, box in enumerate(_filters()):
+        if gfx.hit(box, x, y, 4):
+            S.update(c_type=i, c_page=0)
+            return True
+    if gfx.hit((912, TOP + 8, 200, 54), x, y, 4):
+        if S["query"] and not S["searching"]:           # second tap: search off
+            S.update(query="", c_page=0)
+            return True
+        S.update(searching=True, c_page=0)
+        KB.reset("Done", shift=False)
+        return "full"
+    if x >= SIDE_X - 10:
+        for i, step in ((0, -1), (1, 1)):
+            if gfx.hit(SIDE[i], x, y, 6):
+                S["c_page"] += step
+                _pages(len(_found()), _c_rows(), "c_page")
+                return True
+        return False
+    i = (y - C_Y) // C_ROW
+    found = _found()
+    n = S["c_page"] * _c_rows() + i
+    if y >= C_Y and i < _c_rows() and n < len(found):
+        S.update(contact=found[n]["key"], searching=False, sure=None)
+        return "full"
+    return False
+
+
+ACTIONS = [(16, 540, 300, 72), (332, 540, 300, 72), (648, 540, 300, 72)]
+
+
+def _sure(what):
+    """First tap asks, the second one within 5 s does it."""
+    s = S["sure"]
+    if s and s[0] == what and hal.ticks_diff(hal.ticks_ms(), s[1]) < CONFIRM_MS:
+        S["sure"] = None
+        return True
+    S["sure"] = (what, hal.ticks_ms())
+    _refresh(CONFIRM_MS + 50)
+    return False
+
+
+def _asks(what):
+    s = S["sure"]
+    return bool(s and s[0] == what and hal.ticks_diff(hal.ticks_ms(), s[1]) < CONFIRM_MS)
+
+
+def _contact(d, cfg):
+    M = app.M
+    c = M.contacts.get(S["contact"])
+    _button(d, "back", BACK, "Back")
+    _line(d, "title", 160, TOP + 20, W - 190, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
+    yield
+    if c:
+        rows = (("Type", P.TYPES.get(c["type"], "?")), ("Route", _route(c["hops"])),
+                ("Last advert", _age(c["seen"]) + (" ago" if c["seen"] and _age(c["seen"]) != "now" else "")), ("Public key", c["key"][:32]), ("", c["key"][32:]))
+        for i, (k, v) in enumerate(rows):
+            _line(d, ("kv", i), 40, TOP + 100 + i * 44, 1000, k, disp.FG_DIM)
+            _line(d, ("v", i), 300, TOP + 100 + i * 44, 740, v)
+            yield
+        can = c["type"] not in (P.REPEATER, P.SENSOR)
+        _button(d, "a0", ACTIONS[0], "Message", active=can, off=not can)
+        _button(d, "a1", ACTIONS[1], "Reset route", off=c["hops"] is None)
+        _button(d, "a2", ACTIONS[2], "Really delete?" if _asks("contact") else "Delete", color=disp.ALERT_RED)
+        yield
+    t = _toast()
+    _line(d, "toast", 40, 490, 1000, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+
+
+def _touch_contact(x, y):
+    M = app.M
+    c = M.contacts.get(S["contact"])
+    if gfx.hit(BACK, x, y, 6):
+        S.update(contact=None, sure=None)
+        return "full"
+    if c is None:
+        return False
+    if gfx.hit(ACTIONS[0], x, y, 6) and c["type"] not in (P.REPEATER, P.SENSOR):
+        open_chat("d-" + c["key"], typing=True)
+        S.update(contact=None, keep=True)
+        return ("goto", "chats")
+    if gfx.hit(ACTIONS[1], x, y, 6) and c["hops"] is not None:
+        _run(M.reset_path(c["key"]))
+        return True
+    if gfx.hit(ACTIONS[2], x, y, 6):
+        if _sure("contact"):
+            _run(M.remove_contact(c["key"]))
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------
+# Node
+# ---------------------------------------------------------------------
+NODE_BUTTONS = (("advert", "Advert near"), ("flood", "Advert all"), ("trace", "Trace"), ("rescan", "Reload"), ("reconnect", "Reconnect"),
+                ("reboot", "Restart node"))
+
+
+def _node_boxes():
+    return [(16 + i * 209, 540, 200, 72) for i in range(len(NODE_BUTTONS))]
+
+
+def _node(d, cfg):
+    M = app.M
+    i, n = M.info, app._node(cfg)
+    bat = "{:.2f} V, {} %".format(*M.battery) if M.battery and M.battery[1] is not None else "-"
+    left = (("Status", shown(M.text) if M.state != "lost" else "Not reachable"), ("Address", "{}:{}".format(n["host"], n["port"]) if n["host"] else "web UI, page Node"),
+            ("Name", shown(i.get("name", "-"))), ("Model", shown(i.get("model", "-"))),
+            ("Firmware", i.get("firmware", "-")), ("Battery", bat), ("WiFi", shown(M.wifi.get("ssid", "-"))))
+    radio = "{:g} MHz, {:g} kHz, SF{}, CR{}".format(i["freq"], i["bw"], i["sf"], i["cr"]) if i.get("freq") else "-"
+    right = (("Radio", radio), ("TX power", "{} of {} dBm".format(i["tx_power"], i["max_tx_power"]) if "tx_power" in i else "-"),
+             ("Region", shown(M.scope) or "none"), ("Contacts", "{} of {}".format(len(M.contacts), i.get("max_contacts") or "?")),
+             ("Channels", "{} of {}".format(len(M.channels), i.get("max_channels") or "?")),
+             ("Unread", str(M.unread()[0])), ("Saving", shown(M.store.error) or "ok"))
+    col = {"online": disp.UP, "lost": disp.ALERT_RED, "displaced": disp.ALERT_RED}.get(M.state, disp.AMBER)
+    for k in range(7):
+        y = TOP + 20 + k * 40
+        for side, x, (label, value) in ((0, 40, left[k]), (1, 680, right[k])):
+            _line(d, ("k", side, k), x, y, 150, label, disp.FG_DIM)
+            _line(d, ("v", side, k), x + 150, y, 420, value, col if (side, k) == (0, 0) else disp.FG)
+            yield
+    t = _toast()
+    lines = [(x[1], _when(x[0], cfg)) for x in M.notes[-2:]]
+    if M.state in ("lost", "displaced"):
+        lines = [(M.text, "")] + lines
+    for k in range(2):
+        s = lines[k] if k < len(lines) else ("", "")
+        _line(d, ("note", k), 40, TOP + 312 + k * 36, 1200, shown(s[0]), disp.FG_DIM, right=s[1])
+    _line(d, "toast", 40, TOP + 400, 1200, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    yield
+    for k, box in enumerate(_node_boxes()):
+        op, label = NODE_BUTTONS[k]
+        if op == "reboot" and _asks("reboot"):
+            label = "Really restart?"
+        _button(d, ("b", k), box, label, off=not M.online and op != "reconnect", color=disp.ALERT_RED if op == "reboot" and M.online else None)
+        yield
+
+
+def _touch_node(x, y):
+    M = app.M
+    for k, box in enumerate(_node_boxes()):
+        if gfx.hit(box, x, y, 4):
+            op = NODE_BUTTONS[k][0]
+            if op == "reconnect":
+                M.reconnect()
+                return True
+            if not M.online:
+                return False
+            if op == "reboot":
+                if _sure("reboot"):
+                    _run(M.reboot())
+            else:
+                _run({"advert": lambda: M.advert(False), "flood": lambda: M.advert(True), "trace": M.trace, "rescan": M.rescan}[op]())
+            return True
+    return False

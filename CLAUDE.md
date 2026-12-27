@@ -1,0 +1,34 @@
+# Notes for Claude (Tab5 MeshCore)
+
+MeshCore messenger on the M5Stack Tab5. The system part (network, web server, login, display) is shared with our other Tab5 programs, the behaviour
+of the messenger follows our MeshCore chat for the PC. Firmware: https://github.com/oxinon/tab5-firmware
+
+## Structure
+
+- `mesh_proto.py`: protocol, only bytes in and out. `mesh_link.py`: TCP connection, one command at a time. `mesh.py`: sessions, channels, contacts,
+  messages, actions (return `(ok, text)`). `mesh_store.py`: messages in memory and in `messages.jsonl`. `mesh_text.py`: decoding, umlauts, wrapping.
+- `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `node`. `keyboard.py`: on-screen keyboard.
+- `web/chat.html` + `static/chat.js`, `web/contacts.html`, `web/node.html`; German in `lang/de-app.js`.
+- `pc/fake_node.py`: simulated node for all tests. All other modules are system.
+- Changed in the system part compared with Tab5 Home: `screens.status_bar` shows `app.bar_note()`, `screens.resumable()` (pages whose refresh may
+  be interrupted without a complete redraw, for typing), routes of the messenger in `RAW` of `i18n.js` (messages are never translated).
+
+## Rules
+
+- **Everything in the repository is written in English.** Exceptions: the German language files and test texts with umlauts.
+- The repository is public: no real names, addresses, passwords or pictures with real messages.
+- One asyncio loop: **nothing blocks longer than ~20 ms**. Drawing is a generator with `yield`. Imports at module level.
+- Pages draw only what differs from `DRAWN`. Touches never wait for the node: put the coroutine into `app.JOBS` (`_run`).
+- `msg` in answers is translated in the browser, `text` is not (keys, answers of the command line).
+- Texts from the mesh are foreign input: `mesh_text.clean`, in the browser `esc()` and `data-noi18n`.
+- `/api/data` is readable without login: no messages, names or addresses there. Channel keys only on request (admin).
+- New settings go into `DEFAULT_CONFIG` first, with range checks.
+- After every change the four checks in `README.md`, look at the pictures. Version in `app_info.py`, changes in `CHANGES.md`.
+
+## Node and device
+
+- **Never connect to the real node for a test without asking:** it serves one client, a second one throws out the running chat, and messages
+  that were fetched are gone from the node.
+- Installing on a Tab5 needs the user's permission. Our settings are in
+  `config-meshcore.json`; `config.json` belongs to Tab5 Home and is only read. Never overwrite either, nor `auth.json`, `tls/`,
+  `logo.bmp`, `messages.jsonl` without asking.

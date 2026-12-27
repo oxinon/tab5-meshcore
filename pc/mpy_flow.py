@@ -1,0 +1,123 @@
+"""Messenger, pages and settings under real MicroPython (unix port), against the simulated node: finds calls that only exist in
+CPython.  Usage:  bash pc/mpy_flow.sh   (starts pc/fake_node.py and this file, must end with OK)"""
+import os
+import sys
+HERE = __file__.rsplit("/", 1)[0] if "/" in __file__ else "."
+sys.path.insert(0, HERE)
+sys.path.insert(0, HERE + "/..")
+try:
+    import ssl  # noqa: F401
+except ImportError:                      # this unix build has no TLS; nothing is fetched here
+    sys.modules["ssl"] = object()
+import asyncio
+import time
+import config_store
+PORT, DATA = int(sys.argv[1]), sys.argv[2]
+config_store.set_data_dir(DATA)
+import app
+import app_screens as A
+import display as disp
+import mesh
+import mesh_store
+import mesh_text
+import ntp_clock
+import screens
+
+cfg = config_store.load_config()
+app.setup(cfg, lambda: config_store.save_config(cfg))
+ntp_clock._source = "pc"
+d = disp.Display()
+d.raise_errors = True
+
+
+class Writer:
+    secure = True
+
+    def __init__(self):
+        self.data = b""
+
+    def write(self, b):
+        self.data += bytes(b)
+
+    async def drain(self):
+        pass
+
+
+async def api(method, path, body=b""):
+    w = Writer()
+    route, _, qs = path.partition("?")
+    q = dict([p.split("=", 1) for p in qs.split("&") if p])
+    assert await app.route(method, route, q, body, w, {}), path
+    return w.data
+
+
+async def until(check, s=8):
+    t = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t) < s * 1000:
+        if check():
+            return
+        await asyncio.sleep_ms(20)
+    raise AssertionError("timeout")
+
+
+def draw(page):
+    screens.draw_all(d, page, cfg)
+    screens.draw_screen(d, page, cfg, False)
+
+
+def press(*keys):
+    for k in keys:
+        box = [b for kk, _l, b in A.KB.keys(A.KB_Y) if kk == k][0]
+        assert screens.touch("chats", box[0] + 20, box[1] + 20, cfg) is True, k
+        screens.draw_screen(d, "chats", cfg, False)
+
+
+async def main():
+    draw("node")
+    assert b'"ok": true' in await api("POST", "/api/app", ('{"node": {"host": "127.0.0.1", "port": %d}}' % PORT).encode())
+    assert config_store.load_config()["app"]["node"]["port"] == PORT
+    tasks = [asyncio.create_task(t) for t in app.tasks(cfg)]
+    m = app.M
+    await until(lambda: m.online, 15)
+    assert len(m.contacts) == 5 and len(m.channels) == 3 and m.unread() == (7, 3), m.unread()
+    ids = {m.chat_name(c): c for c in m.chat_list()}
+    for page in screens.active_screens():
+        draw(page)
+        print(page, "ok")
+    A.open_chat(ids["#test"], True)
+    draw("chats")
+    press("h", "ö", "SIGNS", "€", "SIGNS", " ", "x", "WORD", "DONE")
+    assert app.JOBS
+    await until(lambda: m.store.chats[ids["#test"]]["msgs"][-1]["own"])
+    assert m.store.chats[ids["#test"]]["msgs"][-1]["text"] == "Hö€", m.store.chats[ids["#test"]]["msgs"][-1]
+    assert b'"ok": true' in await api("POST", "/api/send", ('{"id": "%s", "text": "Grüße 👍"}' % ids["Alice"]).encode())
+    x = m.store.chats[ids["Alice"]]["msgs"][-1]
+    await until(lambda: x["status"] == "delivered")
+    await until(lambda: m.store.chats[ids["Alice"]]["msgs"][-1]["text"] == "Echo: Grüße 👍")
+    A.open_chat(ids["Alice"])
+    draw("chats")
+    for path in ("/api/mesh", "/api/chat?id=" + ids["Alice"], "/api/contacts?q=s%C3%BCd&type=1", "/api/app"):
+        out = await api("GET", path)
+        assert b"200" in out[:20], out[:80]
+    assert "Süd".encode() in await api("GET", "/api/contacts?q=S%C3%9CD")
+    for op in ('"op": "trace"', '"op": "channel_add", "name": "#neu"', '"op": "name", "name": "Küche"', '"op": "cli", "command": "ver"', '"op": "scope", "name": "de"'):
+        out = await api("POST", "/api/node", ("{" + op + "}").encode())
+        assert b'"ok": true' in out, out
+    for page in ("node", "contacts"):
+        draw(page)
+    print(m.notes[-1][1])
+    m.store.flush()
+    await m.store.compact()
+    s = mesh_store.Store(DATA + "/messages.jsonl")
+    await s.load()
+    assert [y["text"] for y in s.chats[ids["Alice"]]["msgs"]] == [y["text"] for y in m.store.chats[ids["Alice"]]["msgs"]]
+    m.configure("127.0.0.1", 1)
+    await until(lambda: m.state == "lost")
+    print(m.text)
+    assert mesh_text.decode(b"a\xff\xc3\xa4b\xe2\x82") == "aäb" and mesh_text.shown("Ärger 👍🏽") == "Ärger (+1)"
+    assert mesh_text.mentions("Bob: hi BÜRO!", ["büro"]) and not mesh_text.mentions("Bob: bürojob", ["Büro"])
+    for t in tasks:
+        t.cancel()
+
+asyncio.run(main())
+print("OK")

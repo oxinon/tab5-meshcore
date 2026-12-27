@@ -1,0 +1,91 @@
+/* =====================================================================
+   Page frame: header, width, scaling
+   Order: layout.css → components.css → app.css
+                → v2.css (this one) → hub.css (parts of the pages)
+   Header: logo + name, status pill, page icons, user, burger menu.
+   Page width: full window width (default) or limited, scaling 100–150 %
+   (menu → appearance, remembered in the browser, /ui.js sets both before the first drawing).
+   ===================================================================== */
+
+/* ── Width and scaling ── */
+/* The width queries are container queries on <body>: the layout follows the width of the app. */
+body { container-type: inline-size; zoom: var(--ui-zoom, 1); }
+:root, :root[data-width="full"] { --page-w: calc(100% - 48px); }
+:root[data-width="fixed"] { --page-w: min(1320px, calc(100% - 48px)); }
+
+/* ── Header ── */
+.v2-head { gap: 18px; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px)); }
+.v2-head .brand-home { display: flex; align-items: center; gap: 14px; min-width: 0; color: inherit; }
+.v2-head .brand-text .domain { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2-plant { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 30px;
+    background: var(--soft-surface); color: var(--text); font: inherit; font-size: 13px; white-space: nowrap; }
+a.v2-plant, [data-theme="dark"] a.v2-plant, a.v2-plant:hover { color: var(--text); }
+.v2-plant b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.v2-plant small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.v2-plant:hover { background: var(--soft-surface-hover); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.bad { background: var(--error); }
+
+/* Pages as symbols */
+.v2-dots { margin-left: auto; display: flex; gap: 6px; }
+.v2-dots a { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0;
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--field); color: var(--text-secondary);
+    transition: background var(--transition), color var(--transition); }
+[data-theme="dark"] .v2-dots a { color: var(--text-secondary); }
+.v2-dots a:hover, [data-theme="dark"] .v2-dots a:hover { color: var(--text); }
+.v2-dots a svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.v2-dots a[aria-current="page"], [data-theme="dark"] .v2-dots a[aria-current="page"] {
+    background: linear-gradient(135deg, var(--primary-900), var(--primary-600)); border-color: transparent; color: #fff; }
+.v2-dots .sep { width: 1px; margin: 6px 4px; background: var(--border); }
+
+/* Benutzer */
+.v2-user { display: inline-flex; align-items: center; gap: 9px; padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: 30px;
+    background: var(--soft-surface); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+.v2-user:hover { background: var(--soft-surface-hover); }
+.v2-user .av { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--primary-900), var(--primary-600)); color: #fff; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.v2-user .tx { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.v2-user .tx b { font-size: 13px; }
+.v2-user .tx small { color: var(--muted); font-size: 11px; }
+.v2-user .lk { width: 14px; height: 14px; stroke: var(--ok); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.v2-user.plain .lk { stroke: var(--warn); }
+.v2-head .menu-btn { margin-left: 4px; }
+
+/* ── Menu ── */
+.v2-val { color: var(--text-secondary); font-size: 12.5px; text-align: right; }
+.v2-menu .s-row .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.v2-menu a.btn, .v2-menu a.btn:hover, [data-theme="dark"] .v2-menu a.btn { color: #fff; }
+.v2-menu a.btn-ghost, .v2-menu a.btn-ghost:hover, [data-theme="dark"] .v2-menu a.btn-ghost { color: var(--text); }
+.v2-menu .q-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.v2-menu .q-grid .settings-row { padding: 9px 12px; font-size: 13px; }
+.v2-menu .q-grid .settings-row-text { font-weight: 500; }
+.v2-menu .settings-row-icon { color: var(--text-secondary); }
+.v2-menu .settings-row.active .settings-row-icon { color: var(--accent); }
+.v2-menu .s-note code { font-size: 11.5px; }
+
+/* ── Page content ── */
+.container { width: var(--page-w); margin: 0 auto; padding: 18px 0 28px; }
+.container > .card { padding: 22px 24px; gap: 14px; }
+.page-head h2 { font-family: 'Montserrat', 'Inter', sans-serif; }
+.page-head h2 .pn { color: var(--accent); }
+.page-head .pills { justify-content: flex-end; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Narrow windows ── */
+@container (max-width: 1280px) { .v2-user { padding: 3px; } .v2-user .tx, .v2-user .lk { display: none; } }
+@container (max-width: 1200px) { .v2-dots a { width: 32px; height: 32px; } .v2-dots a svg { width: 17px; height: 17px; } }
+@container (max-width: 900px) {
+    .v2-dots { display: none; }
+    .v2-plant { margin-left: auto; }
+    .v2-head .brand-text .domain { display: none; }
+}
+@container (max-width: 700px) {
+    .container { width: calc(100% - 20px); }
+    .v2-plant small { display: none; }
+    .v2-head .brand-text { display: none; }
+    .container { padding: 12px 0 20px; }
+    .container > .card { padding: 16px 14px; }
+    .v2-menu .q-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .status-dot.ok { animation: none; } }

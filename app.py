@@ -1,0 +1,372 @@
+"""
+Application Tab5 MeshCore: settings, messenger (mesh.py), API of the web interface.
+
+Interface to the system (main, webserver, screens, config_store) as in Tab5 Home:
+  DEFAULT_CONFIG, FREE_KEYS, SECRET_KEYS, PAGES, OPEN_GET, QUICK_LINKS, MAX_BODY, OPERATOR_POST, migrate(saved),
+  boot_lines(cfg), setup(cfg, save_now), tasks(cfg), state(), status(), data(), bar_note(), alarm_counts(),
+  validate(new_cfg), apply_config(cfg), to_config(cfg), route(...)
+
+Rule: nothing blocks longer than ~20 ms at a time (one asyncio loop for display, web server and messenger).
+"""
+
+import asyncio
+
+import config_store
+import hal
+import mesh
+import mesh_proto
+import mesh_store
+import mesh_text
+
+DEFAULT_CONFIG = {
+    "node": {"host": "", "port": 5000},     # MeshCore node with WiFi companion firmware; empty = off
+    "chat": {"beep_dm": True, "beep_mention": True, "beep_channel": False,
+             "names": "",                   # further names that count as a mention, separated by commas
+             "days": 90,                    # older messages are deleted
+             "layout": "de"},               # keyboard on the display: de | us
+}
+FREE_KEYS = ()
+SECRET_KEYS = ()
+OPEN_GET = ()
+OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
+QUICK_LINKS = (("/api/mesh", "Messenger (JSON)"),)
+MAX_BODY = {}
+PAGE = 50                                   # messages or contacts per answer
+LAYOUTS = ("de", "us")
+
+PAGES = [
+    {"key": "CHAT", "path": "/", "aliases": ("/index.html",), "file": "chat.html", "assets": ("chat.js",),
+     "title": "Messages", "sub": "Channels and direct messages", "menu_sub": "Channels and direct messages",
+     "icon": '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8.5l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6.5'
+             'A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8M8 12.5h5"/>'},
+    {"key": "CONTACTS", "path": "/contacts", "file": "contacts.html",
+     "title": "Contacts", "sub": "Devices the node has heard", "menu_sub": "Devices the node has heard",
+     "icon": '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.6 2.7-5.5 5.5-5.5s4.9 1.9 5.5 5.5"/>'
+             '<path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2 .7 3.2 2.4 3.5 5.1"/>'},
+    {"key": "NODE", "path": "/node", "file": "node.html",
+     "title": "Node", "sub": "Connection, channels and settings of the node", "menu_sub": "Connection and channels",
+     "icon": '<path d="M12 10v10.5M8.5 20.5h7"/><circle cx="12" cy="8" r="1.8"/><path d="M8 12a5.6 5.6 0 0 1 0-8M16 4a5.6 5.6 0 0 1 0 8'
+             'M5.3 14.5a9.2 9.2 0 0 1 0-13M18.7 1.5a9.2 9.2 0 0 1 0 13"/>'},
+]
+
+CFG = None
+M = None                        # mesh.Mesh
+JOBS = []                       # coroutines from touches on the display, started by _jobs()
+ON_CHANGE = []                  # f() after every change (app_screens)
+_save_now = None
+
+
+def migrate(saved):
+    pass
+
+
+def boot_lines(cfg):
+    host = _node(cfg)["host"]
+    return [("Node {}".format(host) if host else "No node address set - web UI, page Node", None)]
+
+
+def _node(cfg):
+    return (cfg.get("app") or {}).get("node") or DEFAULT_CONFIG["node"]
+
+
+def _chat(cfg):
+    return (cfg.get("app") or {}).get("chat") or DEFAULT_CONFIG["chat"]
+
+
+def _changed():
+    for f in ON_CHANGE:
+        f()
+
+
+def _alert(kind):
+    c = _chat(CFG)
+    if c.get("beep_" + kind) or (c.get("beep_channel") and kind == "mention"):
+        hal.beep(1800 if kind == "channel" else 2400, 160)
+
+
+def setup(cfg, save_now):
+    global CFG, M, _save_now
+    CFG = cfg
+    _save_now = save_now
+    M = mesh.Mesh(config_store.path("messages.jsonl"))
+    M.on_change = _changed
+    M.on_alert = _alert
+    _configure()
+
+
+def _configure():
+    n, c = _node(CFG), _chat(CFG)
+    M.configure(n["host"], n["port"], [x for x in c["names"].split(",") if x.strip()], c["days"])
+
+
+async def _jobs():
+    while True:
+        await hal.sleep_ms(30)
+        while JOBS:
+            asyncio.create_task(JOBS.pop(0))
+
+
+def tasks(cfg):
+    return [M.run(), M.keep(), _jobs()]
+
+
+# ---------------------------------------------------------------------
+# State for web interface, API, display
+# ---------------------------------------------------------------------
+def alarm_counts():
+    return 0, 0
+
+
+def bar_note():
+    """Status bar of the display: number of unread messages."""
+    n = M.unread()[0] if M else 0
+    return "{} new".format(n) if n else ""
+
+
+def state():
+    """(kind, text) for the header (web) and the clock page (display); kind = ok | warn | bad | info."""
+    s = M.state if M else "off"
+    if s == "online":
+        if M.store.error:
+            return "warn", "Messages could not be saved"
+        n = M.unread()[0]
+        return "ok", ("{} unread message{}".format(n, "" if n == 1 else "s") if n else "No new messages")
+    if s in ("connecting", "loading"):
+        return "info", "Connecting to the node"
+    if s == "displaced":
+        return "bad", "Another network client is using the node"
+    if s == "lost":
+        return "bad", "Node not reachable"
+    return "info", "No node address set"
+
+
+def status():
+    kind, text = state()
+    if text.endswith(("unread message", "unread messages")):
+        text = "New messages"                       # without the number: the browser translates fixed texts
+    return {"state": {"kind": kind, "text": text}}
+
+
+def data():
+    """Open read API (/api/data, no login): only the state, no messages, names or settings."""
+    s = M.state if M else "off"
+    return {"state": {"kind": state()[0], "text": s}}
+
+
+# ---------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------
+def check_node(n):
+    if not isinstance(n, dict):
+        raise ValueError("node: object expected")
+    host, port = str(n.get("host") or "").strip(), n.get("port", 5000)
+    if "://" in host:
+        host = host.split("://", 1)[1]
+    host = host.split("/", 1)[0]
+    if host.count(":") == 1:
+        host, port = host.split(":")
+    if len(host) > 80 or any(not (c.isalpha() or c.isdigit() or c in ".-_") or ord(c) > 127 for c in host):
+        raise ValueError("The address is not valid")
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        raise ValueError("The port must be between 1 and 65535")
+    return {"host": host, "port": port}
+
+
+def check_chat(c, old):
+    if not isinstance(c, dict):
+        raise ValueError("chat: object expected")
+    out = dict(old)
+    for k in ("beep_dm", "beep_mention", "beep_channel"):
+        if k in c:
+            out[k] = bool(c[k])
+    if "names" in c:
+        out["names"] = ", ".join([x.strip()[:32] for x in str(c["names"] or "").split(",") if x.strip()][:8])
+    if "days" in c:
+        d = c["days"]
+        if not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 365:
+            raise ValueError("Messages can be kept for 1 to 365 days")
+        out["days"] = d
+    if "layout" in c:
+        if c["layout"] not in LAYOUTS:
+            raise ValueError("unknown keyboard")
+        out["layout"] = c["layout"]
+    return out
+
+
+def validate(new_cfg):
+    a = new_cfg.get("app")
+    if not isinstance(a, dict):
+        return
+    if "node" in a:
+        a["node"] = check_node(a["node"])
+    if "chat" in a:
+        a["chat"] = check_chat(a["chat"], _chat(CFG or {}))
+
+
+def apply_config(cfg):
+    global CFG
+    CFG = cfg
+    _configure()
+
+
+def to_config(cfg):
+    pass
+
+
+# ---------------------------------------------------------------------
+# API (after the login check of the web server)
+# ---------------------------------------------------------------------
+def _chat_json(cid):
+    c = M.store.chats.get(cid) or {}
+    msgs = c.get("msgs") or ()
+    out = {"id": cid, "name": M.chat_name(cid), "dm": mesh_store.is_dm(cid), "unread": c.get("unread", 0),
+           "mention": bool(c.get("mention"))}
+    if msgs:
+        m = msgs[-1]
+        out["last"] = {"ts": m["ts"], "own": m["own"], "text": mesh_proto.cut(m["text"], 80), "status": m["status"]}
+    return out
+
+
+def _node_json():
+    i = M.info
+    return {"state": M.state, "text": M.text, "battery": M.battery, "scope": M.scope, "wifi": M.wifi, "contacts": len(M.contacts),
+            "info": {k: i.get(k) for k in ("name", "key", "firmware", "build", "model", "version", "tx_power", "max_tx_power", "freq", "bw",
+                                           "sf", "cr", "max_contacts", "max_channels")},
+            "channels": [{"slot": s, "name": M.channels[s]["name"], "id": M.channels[s]["chat"],
+                          "public": M.channels[s]["key"] == mesh_proto.PUBLIC_KEY} for s in sorted(M.channels)],
+            "notes": M.notes[-10:], "store_error": M.store.error}
+
+
+async def _node_action(d):
+    """POST /api/node {"op": ...} -> (ok, text)"""
+    op = d.get("op")
+    if op == "advert":
+        return await M.advert(bool(d.get("flood")))
+    if op == "trace":
+        return await M.trace()
+    if op == "rescan":
+        return await M.rescan()
+    if op == "reconnect":
+        M.reconnect()
+        return True, "Connecting again"
+    if op == "reboot":
+        return await M.reboot()
+    if op == "name":
+        return await M.set_name(str(d.get("name") or ""))
+    if op == "scope":
+        return await M.set_scope(str(d.get("name") or ""))
+    if op == "tx_power":
+        try:
+            return await M.set_tx_power(int(d.get("dbm")))
+        except (TypeError, ValueError):
+            return False, "TX power must be a number"
+    if op == "cli":
+        return await M.cli(str(d.get("command") or ""))
+    if op == "channel_add":
+        return await M.create_channel(str(d.get("name") or ""), str(d.get("key") or ""))
+    if op in ("channel_delete", "channel_key"):
+        slot = d.get("slot")
+        c = M.channels.get(slot) if isinstance(slot, int) else None
+        if c is None or c["chat"] != d.get("id"):           # the list in the browser may be out of date
+            return False, "The channel does not exist any more"
+        return (True, mesh_proto.hexs(c["key"])) if op == "channel_key" else await M.delete_channel(slot)
+    if op in ("contact_delete", "contact_path"):
+        key = str(d.get("key") or "")
+        if key not in M.contacts:
+            return False, "not found on the node"
+        return await (M.remove_contact(key) if op == "contact_delete" else M.reset_path(key))
+    if op == "chat_delete":
+        cid = str(d.get("id") or "")
+        if not mesh_store.is_dm(cid) or cid not in M.store.chats:
+            return False, "The conversation does not exist any more"
+        return M.delete_chat(cid)
+    return False, "unknown action"
+
+
+def _unquote(s):
+    parts = s.replace("+", " ").encode().split(b"%")
+    out = parts[0]
+    for p in parts[1:]:
+        try:
+            out += bytes((int(p[:2], 16),)) + p[2:]
+        except ValueError:
+            out += b"%" + p
+    return mesh_text.decode(out)
+
+
+def _num(q, key):
+    try:
+        return max(0, int(q.get(key) or 0))
+    except ValueError:
+        return 0
+
+
+async def route(method, route, q, body, writer, headers):
+    import webserver as ws            # own module, only a name lookup
+    if method == "GET":
+        if route == "/api/mesh":
+            await ws.json_response(writer, {"ver": M.ver, "node": _node_json(), "chats": [_chat_json(c) for c in M.chat_list()]})
+        elif route == "/api/chat":
+            cid, before = q.get("id") or "", _num(q, "before")
+            msgs = [m for m in (M.store.chats.get(cid) or {}).get("msgs", ()) if not before or m["id"] < before]
+            await ws.json_response(writer, {"id": cid, "name": M.chat_name(cid), "blocked": M.can_write(cid), "max": M.max_bytes(cid),
+                                            "more": len(msgs) > PAGE, "messages": msgs[-PAGE:]})
+        elif route == "/api/contacts":
+            kind, start = _num(q, "type"), _num(q, "from")
+            found = M.contact_list(kind or None, _unquote(q.get("q") or ""))
+            await ws.json_response(writer, {"total": len(found), "all": len(M.contacts), "ver": M.contacts_ver,
+                                            "contacts": found[start:start + PAGE]})
+        elif route == "/api/app":
+            await ws.json_response(writer, {"node": _node(CFG), "chat": _chat(CFG)})
+        else:
+            return False
+        return True
+    if method != "POST" or route not in ("/api/app", "/api/send", "/api/read", "/api/resend", "/api/node"):
+        return False
+    d = ws.json_body(body)
+    if route == "/api/app":
+        await _save(d, writer, ws)
+        return True
+    cid = str(d.get("id") or "")
+    if route == "/api/send":
+        r = await M.send(cid, str(d.get("text") or ""))
+    elif route == "/api/resend":
+        r = await M.resend(cid, d.get("msg"))
+    elif route == "/api/read":
+        if d.get("all"):
+            M.read_all()
+        else:
+            M.read(cid)
+        r = True, ""
+    else:
+        r = await _node_action(d)
+    # Answers of the node and keys must reach the browser unchanged: "msg" is translated there, "text" is not
+    raw = r[0] and d.get("op") in ("cli", "channel_key")
+    await ws.json_response(writer, {"ok": r[0], "text" if raw else "msg": r[1]})
+    return True
+
+
+async def _save(d, writer, ws):
+    new = {"app": {k: d[k] for k in ("node", "chat") if k in d}}
+    try:
+        validate(new)
+    except ValueError as e:
+        await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
+        return
+    a = CFG.setdefault("app", {})
+    old = dict(a)
+    a.update(new["app"])
+    try:
+        _save_now()
+    except OSError as e:                # flash full: do not accept what would be gone after a restart
+        a.clear()
+        a.update(old)
+        await ws.json_response(writer, {"ok": False, "msg": "could not be saved ({})".format(e)}, status=500)
+        return
+    _configure()
+    _changed()
+    await ws.json_response(writer, {"ok": True, "node": _node(CFG), "chat": _chat(CFG)})

@@ -1,0 +1,707 @@
+<div class="card">
+<div class="cardhead"><h2>WiFi &middot; live</h2><span class="pill" id="n_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="kv"><span>Running as</span><span id="n_mode">&ndash;</span></div>
+<div class="kv"><span>IP address</span><span id="n_ip">&ndash;</span></div>
+<div class="kv"><span>Subnet mask</span><span id="n_mask">&ndash;</span></div>
+<div class="kv"><span>Gateway</span><span id="n_gw">&ndash;</span></div>
+<div class="kv"><span>DNS server</span><span id="n_dns">&ndash;</span></div>
+<div class="kv"><span>Address assignment</span><span id="n_assign">&ndash;</span></div>
+<div class="kv"><span>MAC address</span><span id="n_mac">&ndash;</span></div>
+<div class="kv"><span id="n_extra_l">Signal</span><span id="n_extra">&ndash;</span></div>
+</div>
+
+<div class="card">
+<div class="cardhead"><h2>LAN (W5500) &middot; live</h2><span class="pill" id="l_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="kv"><span>Status</span><span id="l_msg">&ndash;</span></div>
+<div class="kv"><span>IP address</span><span id="l_ip">&ndash;</span></div>
+<div class="kv"><span>Subnet mask</span><span id="l_mask">&ndash;</span></div>
+<div class="kv"><span>Gateway</span><span id="l_gw">&ndash;</span></div>
+<div class="kv"><span>DNS server</span><span id="l_dns">&ndash;</span></div>
+<div class="kv"><span>Address assignment</span><span id="l_assign">&ndash;</span></div>
+<div class="kv"><span>MAC address</span><span id="l_mac">&ndash;</span></div>
+<div class="kv"><span>Driver</span><span id="l_drv">&ndash;</span></div>
+</div>
+
+<div class="card">
+<h2>WiFi mode</h2>
+<label for="wifi_mode">Start mode <span class="muted">(takes effect after a restart)</span></label>
+<select id="wifi_mode" onchange="modeHint()">
+  <option value="ap">Access point - the device opens its own WiFi</option>
+  <option value="sta">Station - the device joins your WiFi</option>
+  <option value="off">WiFi off - LAN only</option>
+</select>
+<div class="hint" id="mode_hint"></div>
+</div>
+
+<div class="card">
+<h2>Home WiFi</h2>
+<div class="hint" id="wifi_hint" style="margin-top:0"></div>
+<div class="row">
+  <div><label for="wifi_ssid">SSID</label><input id="wifi_ssid"></div>
+  <div><label for="wifi_password">Password</label><input id="wifi_password" type="password" autocomplete="new-password"></div>
+</div>
+<div class="results" id="wifi_results"></div>
+<button onclick="wifiScan()">Scan networks</button>
+<label class="check"><input id="wifi_ntp" type="checkbox"> Access point mode: fetch the time via this WiFi at boot (NTP)</label>
+
+<h3>IP address in station mode</h3>
+<label class="check"><input id="st_on" type="checkbox" onchange="staticUi()"> Use a static IP address (instead of DHCP)</label>
+<div class="row">
+  <div><label for="st_ip">IP address</label><input id="st_ip" placeholder="e.g. 192.168.1.50" inputmode="decimal"></div>
+  <div><label for="st_mask">Subnet mask</label><input id="st_mask" placeholder="255.255.255.0" inputmode="decimal"></div>
+  <div><label for="st_gw">Gateway (router)</label><input id="st_gw" placeholder="e.g. 192.168.1.1" inputmode="decimal"></div>
+  <div><label for="st_dns">DNS server</label><input id="st_dns" placeholder="empty = gateway" inputmode="decimal"></div>
+</div>
+<button id="st_copy" onclick="staticCopy()">Take over the current values</button>
+<div class="hint">Only used in station mode; in access point mode the device is always 192.168.4.1. Pick an address
+outside the router's DHCP range (or reserve it there). With wrong values the device is no longer reachable in your
+WiFi &ndash; the address it uses is shown on the device display at boot. The short NTP connection in access point
+mode always uses DHCP.</div>
+</div>
+
+<div class="card">
+<h2>LAN (Base LAN PoE, W5500)</h2>
+<label class="check"><input id="l_on" type="checkbox" onchange="lanUi()"> Use the LAN base (cable network, PoE possible)</label>
+<label class="check"><input id="ls_on" type="checkbox" onchange="lanUi()"> Use a static IP address on LAN (instead of DHCP)</label>
+<div class="row">
+  <div><label for="ls_ip">IP address</label><input id="ls_ip" placeholder="e.g. 192.168.10.50" inputmode="decimal"></div>
+  <div><label for="ls_mask">Subnet mask</label><input id="ls_mask" placeholder="255.255.255.0" inputmode="decimal"></div>
+  <div><label for="ls_gw">Gateway (router)</label><input id="ls_gw" placeholder="e.g. 192.168.10.1" inputmode="decimal"></div>
+  <div><label for="ls_dns">DNS server</label><input id="ls_dns" placeholder="empty = gateway" inputmode="decimal"></div>
+</div>
+<h3>Pins (M5-Bus)</h3>
+<div class="row">
+  <div><label for="l_cs">CS</label><input id="l_cs" type="number" min="0" max="54"></div>
+  <div><label for="l_rst">RST</label><input id="l_rst" type="number" min="-1" max="54"></div>
+  <div><label for="l_int">INT (-1 = polling)</label><input id="l_int" type="number" min="-1" max="54"></div>
+  <div><label for="l_to">Wait for an address (s)</label><input id="l_to" type="number" min="2" max="60"></div>
+</div>
+<div class="hint">LAN starts first at boot; the web UI, NTP and the services of the application then run over the cable.
+WiFi keeps working in parallel (access point or station) or can be switched off. Defaults for the LAN Module PoE
+(W5500) on the M5-Bus of the Tab5: CS G52, RST G48, INT G51.</div>
+</div>
+
+<div class="card">
+<h2>Access point</h2>
+<div class="hint" style="margin-top:0">Used in access point mode, and as emergency access in station mode if the home WiFi
+cannot be reached at boot. </div>
+<div class="row">
+  <div><label for="ap_ssid">SSID</label><input id="ap_ssid"></div>
+  <div><label for="ap_password">Password (min. 8 characters, empty = unchanged)</label><input id="ap_password" type="password" autocomplete="new-password"></div>
+  <div><label class="check"><input type="checkbox" id="ap_open"> Open access point (no password)</label></div>
+  <div><label for="ap_channel">Channel (1-13)</label><input id="ap_channel" type="number" min="1" max="13"></div>
+</div>
+</div>
+
+<div class="card">
+<div class="cardhead"><h2>Access &amp; HTTPS</h2><span class="pill" id="a_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="kv"><span>Logged in as</span><span id="a_user">&ndash;</span></div>
+<div class="kv"><span>HTTPS</span><span id="a_https">&ndash;</span></div>
+<label class="check"><input id="a_https_on" type="checkbox"> Web UI via HTTPS (port 443, http:// redirects; takes effect after a restart)</label>
+<h3>Change user name or password</h3>
+<div class="row">
+  <div><label for="a_cur">Current password</label><input id="a_cur" type="password" autocomplete="current-password"></div>
+  <div><label for="a_new_user">User name</label><input id="a_new_user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"></div>
+</div>
+<div class="row">
+  <div><label for="a_pw">New password (min. 8 characters)</label><input id="a_pw" type="password" autocomplete="new-password"></div>
+  <div><label for="a_pw2">Repeat new password</label><input id="a_pw2" type="password" autocomplete="new-password"></div>
+</div>
+<button onclick="changeAccess()">Change access</button>
+<div class="hint">One user with all rights. Other browsers that are logged in are logged out when the access changes.
+Without login and also via <code>http://</code> stays readable: <code>/api/data</code>. The certificate is self-signed:
+the browser warns once; import the <code>.crt</code> file from the folder <code>tls</code> of the project (created by copy_to_tab5.sh) to get rid of the warning.
+Password forgotten: connect by USB and run <code>mpremote exec "import auth; auth.reset()"</code> &ndash; after a restart the
+display shows a new initial password.</div>
+</div>
+
+<div class="card">
+<div class="cardhead"><h2>Clock &amp; display</h2><span class="pill" id="g_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="row">
+  <div><label for="g_name">Device name (header and display; empty = host name)</label><input id="g_name" maxlength="32"></div>
+  <div><label for="g_ntp">NTP server (empty = pool.ntp.org)</label><input id="g_ntp" placeholder="pool.ntp.org" autocapitalize="none" spellcheck="false"></div>
+</div>
+<div class="row">
+  <div><label for="g_utc">Time zone (hours from UTC)</label><input id="g_utc" type="number" min="-12" max="14" step="0.5"></div>
+  <div><label for="g_start">Start screen</label><select id="g_start" data-noi18n></select></div>
+  <div><label for="g_cycle">Change screens every (s, 0 = off)</label><input id="g_cycle" type="number" min="0" max="3600"></div>
+</div>
+<label class="check"><input id="g_dst" type="checkbox"> Daylight saving time automatically (EU rule)</label>
+<label class="check"><input id="g_h24" type="checkbox"> 24-hour clock</label>
+<label class="check"><input id="g_sec" type="checkbox"> Show seconds on the clock screen</label>
+<div class="hint">Applies at once, no restart needed.</div>
+<button class="primary" onclick="saveGeneral()">Apply</button> <span id="g_msg" class="muted"></span>
+</div>
+
+<div class="card">
+<div class="cardhead"><h2>Display colours</h2><span class="pill" id="th_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="row">
+  <div><label for="th_preset">Colour scheme</label>
+    <select id="th_preset" onchange="themePreset()"><option value="standard">Standard (dark, brass)</option><option value="light">Light</option>
+    <option value="night">Night blue</option><option value="terminal">Terminal green</option><option value="contrast">High contrast</option><option value="oxinon">Oxinon (design template)</option>
+    <option value="custom">Custom colours</option></select></div>
+</div>
+<div class="themegrid" id="th_grid"></div>
+<div class="hint">Colours of the device display. Background and text apply to every screen; &ldquo;auto&rdquo; mixes the
+dimmed texts from background and text. Changing a colour switches to &ldquo;Custom colours&rdquo;. Water and air temperatures keep
+their blue and red. The web UI has its own light/dark mode and colour variant in the menu at the top right.</div>
+<button class="primary" onclick="saveTheme()">Apply colours</button> <span id="th_msg" class="muted"></span>
+</div>
+
+<div class="card">
+<div class="cardhead"><h2>Display logo</h2><span class="pill" id="logo_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="muted" id="logo_cur">Checking for a logo&hellip;</div>
+<label class="check"><input id="logo_show" type="checkbox" onchange="saveLogoOpts()"> Show the logo on the clock screen</label>
+<label for="logo_file">Choose an image (PNG with transparency works best; JPG, SVG, WebP too)</label>
+<input id="logo_file" type="file" accept="image/*" onchange="logoLoad(this)">
+<div class="row">
+  <div><label for="logo_h">Height: <span id="logo_h_val" data-noi18n></span> px</label><input id="logo_h" type="range" min="20" max="180" value="140" oninput="logoConvert()"></div>
+  <div><label for="logo_color">Colours</label>
+    <select id="logo_color" onchange="logoConvert()">
+      <option value="light">Light text (dark grey/black &rarr; light)</option>
+      <option value="original">Original</option>
+      <option value="white">All white</option>
+      <option value="accent">All gold (display accent)</option>
+    </select></div>
+  <div><label for="logo_bg">Background</label>
+    <select id="logo_bg" onchange="logoConvert()">
+      <option value="black">Black (screen)</option>
+      <option value="white">White box</option>
+    </select></div>
+  <div><label for="logo_mode">Drawing method</label>
+    <select id="logo_mode" onchange="saveLogoOpts()"><option value="auto">Automatic (firmware draws the BMP)</option><option value="python">Python (if the logo does not appear)</option></select></div>
+</div>
+<div class="hint">Preview of the clock screen (320&times;240). The image is converted here in the browser (scaled, transparency
+merged onto the background, colours adjusted) and uploaded as a small 24-bit BMP (max. 800&times;180 px). Black becomes the
+background colour of the display colour scheme. The display shows the new logo right away.</div>
+<canvas id="logo_prev" width="1280" height="720" style="width:100%;max-width:640px;display:block;margin-top:8px;border:1px solid var(--border);border-radius:8px;image-rendering:pixelated;background:#000"></canvas>
+<div style="margin-top:10px"><button id="logo_up" class="primary" onclick="logoUpload()" disabled>Upload logo</button>
+<button onclick="logoDelete()">Delete logo</button> <span id="logo_msg" class="muted"></span></div>
+</div>
+
+<div class="card">
+<h2>Clock screen</h2>
+<label class="check"><input id="clk_split" type="checkbox"> Split the clock screen: logo and time on the left, node and latest messages on the right</label>
+<button class="primary" onclick="saveClockSplit()">Save</button> <span id="split_msg" class="muted"></span>
+</div>
+
+<div class="card">
+<h2>Device</h2>
+<div class="kv"><span>Device clock</span><span id="d_clock">&ndash;</span></div>
+<div class="kv"><span>Free RAM</span><span id="d_mem">&ndash;</span></div>
+<div class="kv"><span>Firmware</span><span id="d_fw" data-noi18n>&ndash;</span></div>
+<div class="kv"><span>Event loop lag (max)</span><span id="d_lag" data-noi18n>&ndash;</span></div>
+<div class="kv"><span>Data API</span><span><a href="/api/data">/api/data</a> &middot; <a href="/api/status">/api/status</a></span></div>
+<button onclick="restart()">Restart device</button>
+</div>
+
+<div class="sticky">
+<button class="primary" onclick="saveAndRestart()">Save &amp; restart</button>
+<button onclick="save()">Save only</button>
+<div id="status"></div>
+</div>
+
+<style>
+.themegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 14px;margin:10px 0}
+.themegrid .tc{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px}
+.themegrid input[type=color]{width:38px;height:30px;padding:0;border:1px solid var(--border);border-radius:6px;background:none;flex:none;cursor:pointer;margin:0}
+.themegrid input[type=color]:disabled{opacity:.35;cursor:default}
+.themegrid .tl{font-size:13px;line-height:1.2;min-width:0}
+.themegrid .tl small{display:block;color:var(--text-secondary);font-size:11.5px}
+.themegrid .tl label{display:inline-flex;gap:4px;align-items:center;margin:2px 0 0;font-size:11.5px}
+.themegrid .tl label input{width:auto;margin:0}
+</style>
+<script>
+let CFG = null, NET = {};
+// ---- Colour scheme of the display (display.py, /api/display-themes) ----
+const TH_ROLES = [['background', 'Background', 'whole screen'], ['text', 'Text', 'values, titles'],
+  ['text_dim', 'Dimmed text', 'units, secondary'], ['text_faint', 'Faint text', 'labels, lines'],
+  ['accent', 'Accent', 'headings, highlights'], ['good', 'Good', 'running, OK'],
+  ['warning', 'Warning', 'amber states'], ['alarm', 'Alarm', 'faults, critical'],
+  ['button', 'Buttons', 'navigation at the bottom']];
+const TH_AUTO = {text_dim: 0x8B / 0xEE, text_faint: 0x52 / 0xEE, button: 0x1C / 0xEE};
+const TH_NAMES = {standard: 'Standard (dark, brass)', light: 'Light', night: 'Night blue', terminal: 'Terminal green', contrast: 'High contrast', oxinon: 'Oxinon (design template)', custom: 'Custom colours'};
+let TH_PRESETS = {};
+function themeGrid() {
+  $('th_grid').innerHTML = TH_ROLES.map(r => '<div class="tc"><input type="color" id="th_' + r[0] + '" oninput="themeCustom()">' +
+    '<div class="tl">' + esc(t(r[1])) + '<small>' + esc(t(r[2])) + '</small>' + (r[0] in TH_AUTO ?
+      '<label><input type="checkbox" id="th_' + r[0] + '_auto" onchange="themeCustom()"> ' + esc(t('auto')) + '</label>' : '') + '</div></div>').join('');
+}
+function themeMix(a, b, k) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+  const x = p(a), y = p(b);
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, '0')).join('');
+}
+function themeShowAuto() {
+  Object.entries(TH_AUTO).forEach(([r, k]) => {
+    const auto = $('th_' + r + '_auto').checked; $('th_' + r).disabled = auto;
+    if (auto) $('th_' + r).value = themeMix($('th_background').value, $('th_text').value, k);
+  });
+}
+function themeFill(th) {
+  th = th || {};
+  const pr = th.preset || 'standard', base = pr === 'custom' ? th : (TH_PRESETS[pr] || TH_PRESETS.standard || {});
+  $('th_preset').value = pr;
+  TH_ROLES.forEach(([r]) => { const v = base[r] || ''; const el = $('th_' + r);
+    if (r in TH_AUTO) $('th_' + r + '_auto').checked = !v;
+    if (v) el.value = v.toLowerCase(); });
+  themeShowAuto();
+}
+function themeBadge(th) { badge($('th_badge'), TH_NAMES[(th || {}).preset || 'standard'] || '–', 'info'); }
+function themePreset() { const pr = $('th_preset').value; if (pr !== 'custom') themeFill({preset: pr}); }
+function themeCustom() { $('th_preset').value = 'custom'; themeShowAuto(); }
+function themeCollect() {
+  const th = {preset: $('th_preset').value};
+  TH_ROLES.forEach(([r]) => { th[r] = r in TH_AUTO && $('th_' + r + '_auto').checked ? '' : $('th_' + r).value.toUpperCase(); });
+  return th;
+}
+async function themeLoad() {
+  themeGrid();
+  try { TH_PRESETS = (await getJSON('/api/display-themes')).presets || {}; } catch (e) { }
+  const th = (CFG && CFG.display || {}).theme;
+  themeFill(th); themeBadge(th);
+}
+
+// ---- Logo: converted in the browser -> 24 bit BMP (see logo.py) ----
+let LOGO_MAX_W = 800, LOGO_MAX_H = 180, LOGO_TOP = 276, SCR_W = 1280, SCR_H = 720, LOGO_MAX_UP = 32768;
+// Position of the clock on the display (comes with /api/logo from the device)
+let LOGO_Y0 = 64, CLK_PX = 144, CLK_Y = 296, DATE_PX = 40, DATE_Y = 470;
+const LOGO_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+let logoImg = null, logoBmp = null, logoCurImg = null;
+function logoMsg(s) { $('logo_msg').textContent = s; }
+function logoLoad(inp) {
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => { logoImg = img; logoConvert(); };
+  img.onerror = () => logoMsg(t('This image cannot be read by the browser.'));
+  img.src = URL.createObjectURL(f);
+}
+function logoScaled(img, iw, ih, w, h) {
+  // shrink in steps of one half -> clean edges even for large pictures
+  let src = img, sw = iw, sh = ih;
+  while (sw / 2 >= w && sh / 2 >= h) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(sw / 2); c.height = Math.round(sh / 2);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
+    src = c; sw = c.width; sh = c.height;
+  }
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
+  return g.getImageData(0, 0, w, h);
+}
+function logoPixel(r, g, b, mode) {
+  if (mode === 'white') return [238, 240, 242];
+  if (mode === 'accent') return [201, 161, 90];
+  if (mode === 'light') {
+    // lighten dark, (nearly) colourless pixels (grey/black lettering), keep colours
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn < 50 && (mx + mn) / 2 < 128) return [255 - r, 255 - g, 255 - b];
+  }
+  return [r, g, b];
+}
+// Upload the logo packed (LGP1): up to 256 colours + run lengths per line. Over HTTPS the Tab5 accepts only
+// small uploads (receiving more over TLS stopped the firmware) and writes the BMP from it itself.
+function logoPack(id, maxColors) {
+  const d = id.data, w = id.width, h = id.height, n = w * h;
+  const cnt = new Uint32Array(32768), sr = new Float64Array(32768), sg = new Float64Array(32768), sb = new Float64Array(32768);
+  const key = new Uint16Array(n);
+  for (let p = 0, i = 0; p < n; p++, i += 4) {
+    const k = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+    key[p] = k; cnt[k]++; sr[k] += d[i]; sg[k] += d[i + 1]; sb[k] += d[i + 2];
+  }
+  const used = [];
+  for (let k = 0; k < 32768; k++) if (cnt[k]) used.push(k);
+  used.sort((a, b) => cnt[b] - cnt[a]);
+  const pal = used.slice(0, maxColors), map = new Int16Array(32768).fill(-1);
+  const prgb = pal.map((k, i) => { map[k] = i; return [Math.round(sr[k] / cnt[k]), Math.round(sg[k] / cnt[k]), Math.round(sb[k] / cnt[k])]; });
+  for (const k of used) {
+    if (map[k] >= 0) continue;
+    const r = sr[k] / cnt[k], g = sg[k] / cnt[k], b = sb[k] / cnt[k];
+    let best = 0, bd = 1e12;
+    for (let i = 0; i < prgb.length; i++) {
+      const q = prgb[i], e = (q[0] - r) ** 2 + (q[1] - g) ** 2 + (q[2] - b) ** 2;
+      if (e < bd) { bd = e; best = i; }
+    }
+    map[k] = best;
+  }
+  const out = [];
+  for (let y = 0; y < h; y++) {
+    let x = 0;
+    while (x < w) {
+      const c = map[key[y * w + x]];
+      let run = 1;
+      while (x + run < w && run < 255 && map[key[y * w + x + run]] === c) run++;
+      out.push(run, c); x += run;
+    }
+  }
+  const buf = new Uint8Array(10 + 3 * prgb.length + out.length), v = new DataView(buf.buffer);
+  buf.set([76, 71, 80, 49]); v.setUint16(4, w, true); v.setUint16(6, h, true); v.setUint16(8, prgb.length, true);
+  prgb.forEach((q, i) => buf.set(q, 10 + 3 * i));
+  buf.set(out, 10 + 3 * prgb.length);
+  return {blob: new Blob([buf], {type: 'application/octet-stream'}), size: buf.length, colors: prgb.length};
+}
+function logoPackFit(id) {
+  for (const nc of [256, 128, 64, 32, 16]) {
+    const p = logoPack(id, nc);
+    if (p.size <= LOGO_MAX_UP) return p;
+  }
+  return null;
+}
+function makeBmp(id) {
+  const w = id.width, h = id.height, rb = (w * 3 + 3) & ~3, size = 54 + rb * h;
+  const buf = new ArrayBuffer(size), v = new DataView(buf), u = new Uint8Array(buf), d = id.data;
+  u[0] = 66; u[1] = 77; v.setUint32(2, size, true); v.setUint32(10, 54, true);
+  v.setUint32(14, 40, true); v.setInt32(18, w, true); v.setInt32(22, h, true);
+  v.setUint16(26, 1, true); v.setUint16(28, 24, true); v.setUint32(30, 0, true);
+  v.setUint32(34, rb * h, true); v.setInt32(38, 2835, true); v.setInt32(42, 2835, true);
+  for (let y = 0; y < h; y++) {
+    let o = 54 + (h - 1 - y) * rb;                     // BMP: lowest line first
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; u[o++] = d[i + 2]; u[o++] = d[i + 1]; u[o++] = d[i]; }
+  }
+  return new Blob([buf], {type: 'image/bmp'});
+}
+function logoConvert() {
+  $('logo_h_val').textContent = $('logo_h').value;
+  const cvs = $('logo_prev'), g = cvs.getContext('2d');
+  if (cvs.width !== SCR_W) { cvs.width = SCR_W; cvs.height = SCR_H; }
+  $('logo_h').max = LOGO_MAX_H;
+  g.fillStyle = '#000'; g.fillRect(0, 0, SCR_W, SCR_H);
+  if (logoImg) {
+    const iw = logoImg.naturalWidth || LOGO_MAX_W, ih = logoImg.naturalHeight || LOGO_MAX_H;
+    let h = Math.min(LOGO_MAX_H, parseInt($('logo_h').value, 10) || 60), w = Math.round(iw * h / ih);
+    if (w > LOGO_MAX_W) { w = LOGO_MAX_W; h = Math.max(1, Math.round(ih * w / iw)); }
+    w = Math.max(1, w);
+    const id = logoScaled(logoImg, iw, ih, w, h), d = id.data;
+    const bg = $('logo_bg').value === 'white' ? [255, 255, 255] : [0, 0, 0];
+    let mode = $('logo_color').value;
+    if (bg[0] && mode === 'light') mode = 'original';   // do not lighten anything on a white box
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3] / 255, c = logoPixel(d[i], d[i + 1], d[i + 2], mode);
+      for (let k = 0; k < 3; k++) d[i + k] = Math.round(c[k] * a + bg[k] * (1 - a));
+      d[i + 3] = 255;
+    }
+    g.putImageData(id, (SCR_W - w) >> 1, LOGO_Y0 + Math.max(2, (LOGO_TOP - LOGO_Y0 - h) >> 1));
+    const pk = logoPackFit(id);
+    if (!pk) {
+      logoBmp = null; $('logo_up').disabled = true;
+      $('logo_cur').textContent = t('This logo has too much detail for the upload - choose a smaller height.');
+    } else {
+      logoBmp = pk.blob;
+      $('logo_up').disabled = false;
+      $('logo_cur').textContent = t('New logo: {w} x {h} px, {c} colours, {k} KB to upload - not uploaded yet.',
+        {w: w, h: h, c: pk.colors, k: fmt(pk.size / 1024, 1)});
+    }
+  } else if (logoCurImg) {
+    g.drawImage(logoCurImg, (SCR_W - logoCurImg.naturalWidth) >> 1, LOGO_Y0 + Math.max(2, (LOGO_TOP - LOGO_Y0 - logoCurImg.naturalHeight) >> 1));
+  }
+  // Clock as on the display (roughly)
+  const n = new Date(), p = x => String(x).padStart(2, '0'), gen = (CFG && CFG.general) || {};
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  g.fillStyle = '#EEF0F2'; g.font = CLK_PX + 'px "DejaVu Sans", Verdana, sans-serif';
+  g.fillText(p(n.getHours()) + ':' + p(n.getMinutes()) + (gen.show_seconds !== false ? ':' + p(n.getSeconds()) : ''), SCR_W / 2, CLK_Y);
+  g.fillStyle = '#8B8F96'; g.font = DATE_PX + 'px "DejaVu Sans", Verdana, sans-serif';
+  g.fillText(LOGO_DAYS[n.getDay()] + ', ' + p(n.getDate()) + '.' + p(n.getMonth() + 1) + '.' + n.getFullYear(), SCR_W / 2, DATE_Y);
+}
+async function logoInfo() {
+  try {
+    const r = await getJSON('/api/logo');
+    if (r.max_w) { LOGO_MAX_W = r.max_w; LOGO_MAX_H = r.max_h; LOGO_TOP = r.top_area; SCR_W = r.screen_w; SCR_H = r.screen_h; }
+    if (r.max_upload) LOGO_MAX_UP = r.max_upload;
+    if (r.clock) { LOGO_Y0 = r.clock.zone_y0; CLK_PX = r.clock.time_px; CLK_Y = r.clock.time_y; DATE_PX = r.clock.date_px; DATE_Y = r.clock.date_y; }
+    if (r.present) {
+      badge($('logo_badge'), r.w + ' × ' + r.h + ' px', 'ok');
+      if (!logoImg) $('logo_cur').textContent = t('Current logo on the device: {w} x {h} px ({k} KB).', {w: r.w, h: r.h, k: fmt(r.bytes / 1024, 1)});
+      const img = new Image();
+      img.onload = () => { logoCurImg = img; logoConvert(); };
+      img.src = '/logo.bmp?v=' + Date.now();
+    } else {
+      logoCurImg = null;
+      badge($('logo_badge'), 'No logo', '');
+      if (!logoImg) $('logo_cur').textContent = t('No logo on the device yet.');
+      logoConvert();
+    }
+  } catch (e) { $('logo_cur').textContent = t('Logo status unavailable.'); }
+}
+async function logoUpload() {
+  if (!logoBmp) return;
+  logoMsg(t('Uploading logo...'));
+  try {
+    const r = await (await fetch('/api/logo', {method: 'POST',
+      headers: {'Content-Type': 'application/octet-stream'}, body: logoBmp})).json();
+    if (r.ok) {
+      logoMsg(t('Logo uploaded ({w} x {h} px).', {w: r.w, h: r.h}));
+      logoImg = null; logoBmp = null; $('logo_file').value = ''; $('logo_up').disabled = true;
+      logoInfo();
+    } else logoMsg(t('Upload failed: {e}', {e: trServer(r.msg)}));
+  } catch (e) { logoMsg(t('Upload failed: {e}', {e: e})); }
+}
+async function logoDelete() {
+  if (!confirm(t('Delete the logo from the device?'))) return;
+  const r = await (await fetch('/api/logo-delete', {method: 'POST'})).json();
+  logoMsg(r.ok ? t('Logo deleted.') : t('Failed: {e}', {e: r.msg}));
+  logoImg = null; logoBmp = null; $('logo_file').value = ''; $('logo_up').disabled = true;
+  logoInfo();
+}
+async function saveLogoOpts() {
+  // change only the logo settings (network stays untouched); takes effect at once
+  const c = await (await fetch('/api/config')).json();
+  c.widgets = Object.assign({}, c.widgets || {});
+  c.widgets.clock = Object.assign({}, c.widgets.clock || {}, {show_logo: $('logo_show').checked, logo_mode: $('logo_mode').value});
+  const r = await fetch('/api/config', {method: 'POST', body: JSON.stringify(c)});
+  const res = await r.json();
+  if (res.ok) { CFG = res.config || c; logoMsg(t('Saved – active immediately.')); }
+  else logoMsg(t('Error while saving: {e}', {e: res.msg || r.status}));
+}
+async function saveClockSplit() {
+  // changes only this setting (network stays untouched), takes effect at once
+  const c = await (await fetch('/api/config')).json();
+  c.widgets = Object.assign({}, c.widgets || {});
+  c.widgets.clock = Object.assign({}, c.widgets.clock || {}, {split: $('clk_split').checked});
+  const r = await fetch('/api/config', {method: 'POST', body: JSON.stringify(c)});
+  const res = await r.json();
+  if (res.ok) { CFG = res.config || c; $('split_msg').textContent = t('Saved – active immediately.'); }
+  else $('split_msg').textContent = t('Error while saving: {e}', {e: res.msg || r.status});
+}
+function logoOpts() {
+  const ck = ((CFG && CFG.widgets) || {}).clock || {};
+  $('logo_show').checked = ck.show_logo !== false; $('logo_mode').value = ck.logo_mode || 'auto';
+  logoInfo();
+}
+
+async function saveTheme() {
+  // load again and change only the colour scheme (network stays untouched); takes effect at once
+  const c = await (await fetch('/api/config')).json();
+  c.display = Object.assign({}, c.display || {}, {theme: themeCollect()});
+  const r = await fetch('/api/config', {method: 'POST', body: JSON.stringify(c)});
+  const res = await r.json();
+  if (res.ok) { CFG = res.config || c; themeBadge(c.display.theme); $('th_msg').textContent = t('Applied – the display changes within a second.'); }
+  else $('th_msg').textContent = t('Error while saving: {e}', {e: res.msg || r.status});
+}
+
+// ---- Uhr & Anzeige (general.*, time.ntp_server): wirkt sofort ----
+function generalFill(c, screens) {
+  const g = c.general || {};
+  $('g_name').value = g.name || ''; $('g_ntp').value = (c.time || {}).ntp_server || '';
+  $('g_utc').value = g.utc_offset != null ? g.utc_offset : 1; $('g_cycle').value = g.cycle_seconds || 0;
+  $('g_dst').checked = g.dst_auto !== false; $('g_h24').checked = g.hour24 !== false; $('g_sec').checked = g.show_seconds !== false;
+  const sel = $('g_start'), list = screens && screens.length ? screens : ['clock'];
+  sel.innerHTML = list.map(n => '<option value="' + esc(n) + '">' + esc(STITLES[n] || n) + '</option>').join('');
+  sel.value = list.includes(g.start_screen) ? g.start_screen : list[0];
+  badge($('g_badge'), 'UTC' + ((+$('g_utc').value) >= 0 ? '+' : '') + $('g_utc').value, 'info');
+}
+async function saveGeneral() {
+  const c = await (await fetch('/api/config')).json();
+  c.general = Object.assign({}, c.general || {}, {name: $('g_name').value.trim(), utc_offset: parseFloat($('g_utc').value) || 0,
+    cycle_seconds: Math.max(0, parseInt($('g_cycle').value, 10) || 0), start_screen: $('g_start').value,
+    dst_auto: $('g_dst').checked, hour24: $('g_h24').checked, show_seconds: $('g_sec').checked});
+  c.time = Object.assign({}, c.time || {}, {ntp_server: $('g_ntp').value.trim()});
+  const r = await fetch('/api/config', {method: 'POST', body: JSON.stringify(c)});
+  const res = await r.json();
+  if (res.ok) { CFG = res.config || c; $('g_msg').textContent = t('Saved – active immediately.'); generalFill(CFG, SCREENS); }
+  else $('g_msg').textContent = t('Error while saving: {e}', {e: res.msg || r.status});
+}
+let SCREENS = [], STITLES = {};
+const IP_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+async function load() {
+  CFG = await (await fetch('/api/config')).json();
+  const c = CFG, st = c.wifi.static || {};
+  $('wifi_mode').value = c.wifi.mode; $('wifi_ssid').value = c.wifi.ssid; $('wifi_password').value = '';
+  $('wifi_password').placeholder = c.wifi.password_set ? t('unchanged (saved)') : '';
+  $('wifi_ntp').checked = c.wifi.ntp_at_boot !== false;
+  $('st_on').checked = !!st.enabled; $('st_ip').value = st.ip || ''; $('st_mask').value = st.netmask || '255.255.255.0';
+  $('st_gw').value = st.gateway || ''; $('st_dns').value = st.dns || '';
+  $('ap_ssid').value = c.ap.ssid; $('ap_password').value = '';
+  $('ap_password').placeholder = c.ap.password_set ? t('unchanged (saved)') : ''; $('ap_open').checked = !c.ap.password_set; $('ap_channel').value = c.ap.channel;
+  $('a_https_on').checked = (c.web || {}).https !== false;
+  const l = c.lan || {}, ls = l.static || {};
+  $('l_on').checked = l.enabled !== false; $('ls_on').checked = !!ls.enabled;
+  $('ls_ip').value = ls.ip || ''; $('ls_mask').value = ls.netmask || '255.255.255.0';
+  $('ls_gw').value = ls.gateway || ''; $('ls_dns').value = ls.dns || '';
+  $('l_cs').value = l.cs != null ? l.cs : 52; $('l_rst').value = l.rst != null ? l.rst : 48;
+  $('l_int').value = l.int != null ? l.int : 51; $('l_to').value = l.timeout_s || 20;
+  modeHint(); staticUi(); lanUi();
+  try { const st = await (await fetch('/api/status')).json(); SCREENS = st.screens || []; STITLES = st.screen_titles || {}; } catch (e) { }
+  generalFill(c, SCREENS);
+  await themeLoad();
+  logoOpts();
+  $('clk_split').checked = (((CFG && CFG.widgets) || {}).clock || {}).split !== false;
+  try {
+    const a = await (await fetch('/api/auth')).json();
+    $('a_user').textContent = a.user; $('a_new_user').value = a.user;
+    const h = a.https || {};
+    $('a_https').textContent = a.secure ? t('this page is encrypted (port {p})', {p: h.port})
+      : (h.active ? t('active on port {p}', {p: h.port}) : t('off') + (h.msg ? ' – ' + trServer(h.msg) : ''));
+    badge($('a_badge'), a.secure ? 'HTTPS' : 'HTTP', a.secure ? 'ok' : 'warn');
+  } catch (e) {}
+}
+
+async function changeAccess() {
+  if ($('a_pw').value !== $('a_pw2').value) { msg('The two passwords are not the same'); return; }
+  const r = await fetch('/api/password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({current: $('a_cur').value, user: $('a_new_user').value.trim(), password: $('a_pw').value})});
+  const d = await r.json();
+  msg(d.ok ? 'Access changed. Other browsers are logged out.' : trServer(d.msg || 'Error'));
+  if (d.ok) { ['a_cur', 'a_pw', 'a_pw2'].forEach(id => $(id).value = ''); $('a_user').textContent = d.user; }
+}
+
+function staticUi() {
+  const on = $('st_on').checked;
+  ['st_ip', 'st_mask', 'st_gw', 'st_dns'].forEach(id => $(id).disabled = !on);
+}
+
+function lanUi() {
+  const on = $('l_on').checked, st = on && $('ls_on').checked;
+  ['ls_on', 'l_cs', 'l_rst', 'l_int', 'l_to'].forEach(id => $(id).disabled = !on);
+  ['ls_ip', 'ls_mask', 'ls_gw', 'ls_dns'].forEach(id => $(id).disabled = !st);
+}
+
+function staticIp(pre, s) {
+  if (!s.enabled) return true;
+  if (!IP_RE.test(s.ip)) { msg(t(pre) + ': ' + t('the IP address is not valid (example: 192.168.1.50).')); return false; }
+  if (!IP_RE.test(s.netmask)) { msg(t(pre) + ': ' + t('the subnet mask is not valid (example: 255.255.255.0).')); return false; }
+  if (!IP_RE.test(s.gateway)) { msg(t(pre) + ': ' + t('the gateway is not valid (example: 192.168.1.1).')); return false; }
+  if (s.dns && !IP_RE.test(s.dns)) { msg(t(pre) + ': ' + t('the DNS server is not valid (leave empty to use the gateway).')); return false; }
+  return true;
+}
+
+function staticCopy() {
+  if (NET.mode !== 'sta') { msg('The current values can only be taken over while the device runs in station mode.'); return; }
+  $('st_on').checked = true; staticUi();
+  $('st_ip').value = NET.ip || ''; $('st_mask').value = NET.netmask || '255.255.255.0';
+  $('st_gw').value = NET.gateway || ''; $('st_dns').value = NET.dns || '';
+  msg('Current address taken over - not saved yet.');
+}
+
+function modeHint() {
+  const m = $('wifi_mode').value, sta = m === 'sta';
+  $('mode_hint').textContent = m === 'off'
+    ? 'WiFi stays off; the device is only reachable via LAN. Without a LAN address at boot the access point starts as emergency access.'
+    : sta
+    ? 'The device joins the home WiFi below. The web UI is then reachable at the static IP below, or at the IP the router assigns (shown on the device display at boot).'
+    : 'The device opens its own WiFi (access point below).';
+  $('wifi_hint').textContent = sta ? 'The network the device joins in station mode.'
+    : 'Optional in access point mode: only used for a few seconds at boot to fetch the time, then disconnected before the access point starts.';
+}
+
+async function save() {
+  // load again: change only network and HTTPS, everything else stays untouched
+  const c = await (await fetch('/api/config')).json();
+  c.ap.ssid = $('ap_ssid').value.trim() || (CFG.ap || {}).ssid || 'Tab5-MeshCore';
+  // The server never hands out passwords: empty field = keep the stored one (leave the key out)
+  delete c.ap.password_set; delete c.wifi.password_set;
+  if ($('ap_open').checked) c.ap.password = '';
+  else if ($('ap_password').value) c.ap.password = $('ap_password').value;
+  else if (!CFG.ap.password_set) { msg('AP password must have at least 8 characters (or be empty).'); return false; }
+  c.ap.channel = Math.min(13, Math.max(1, parseInt($('ap_channel').value, 10) || 6));
+  if (c.ap.password && c.ap.password.length < 8) { msg('AP password must have at least 8 characters (or be empty).'); return false; }
+  c.wifi.mode = $('wifi_mode').value; c.wifi.ssid = $('wifi_ssid').value.trim();
+  if ($('wifi_password').value || c.wifi.ssid !== CFG.wifi.ssid) c.wifi.password = $('wifi_password').value;   // new network: empty = open
+  c.wifi.ntp_at_boot = $('wifi_ntp').checked;
+  if (c.wifi.mode === 'sta' && !c.wifi.ssid) { msg('Station mode needs a WiFi SSID.'); return false; }
+  const s = {enabled: $('st_on').checked, ip: $('st_ip').value.trim(), netmask: $('st_mask').value.trim() || '255.255.255.0',
+    gateway: $('st_gw').value.trim(), dns: $('st_dns').value.trim()};
+  if (!staticIp('Static IP', s)) return false;
+  c.wifi.static = s;
+  const ls = {enabled: $('ls_on').checked, ip: $('ls_ip').value.trim(), netmask: $('ls_mask').value.trim() || '255.255.255.0',
+    gateway: $('ls_gw').value.trim(), dns: $('ls_dns').value.trim()};
+  if ($('l_on').checked && !staticIp('LAN', ls)) return false;
+  if (c.wifi.mode === 'off' && !$('l_on').checked) { msg('WiFi off needs the LAN base - otherwise the device is not reachable.'); return false; }
+  // ESP32-P4: GPIO 0-54 (a limit of 48 silently changed CS 52 / INT 51 of the Tab5 to 48)
+  const pin = (id, d) => { const v = parseInt($(id).value, 10); return isNaN(v) ? d : Math.max(-1, Math.min(54, v)); };
+  c.lan = Object.assign({}, c.lan || {}, {enabled: $('l_on').checked, static: ls,
+    cs: pin('l_cs', 52), rst: pin('l_rst', 48), int: pin('l_int', 51),
+    timeout_s: Math.max(2, Math.min(60, parseInt($('l_to').value, 10) || 20))});
+  c.web = Object.assign({}, c.web || {}, {https: $('a_https_on').checked});
+  const r = await fetch('/api/config', {method: 'POST', body: JSON.stringify(c)});
+  const res = await r.json();
+  if (res.ok) { CFG = res.config || c; msg('Saved. Network changes take effect after a restart.'); }
+  else msg(t('Error while saving: {e}', {e: res.msg || r.status}));
+  return !!res.ok;
+}
+
+async function saveAndRestart() {
+  const lan = $('l_on').checked, lanFix = lan && $('ls_on').checked, lip = $('ls_ip').value.trim();
+  if (lan && (NET.lan_ip || $('wifi_mode').value === 'off')) {
+    const u = lanFix ? 'https://' + lip : (NET.lan_ip ? 'https://' + NET.lan_ip : t('the IP shown on the device display'));
+    if (!confirm(t('Save and restart?\n\nAfterwards the web UI is reachable via LAN at {u}.', {u: u}))) return;
+    if (await save()) {
+      msg(t('Restarting…') + ' ' + t('then open {u}', {u: u}));
+      try { await fetch('/api/restart', {method: 'POST'}); } catch (e) {}
+    }
+    return;
+  }
+  const sta = $('wifi_mode').value === 'sta', fixed = sta && $('st_on').checked, ip = $('st_ip').value.trim();
+  const txt = sta
+    ? t('Save and restart in STATION mode?\n\nThe device will join "{s}". Afterwards the web UI is at {u} (connect your phone to that WiFi). If the WiFi cannot be reached, the device opens its access point again.',
+        {s: $('wifi_ssid').value, u: fixed ? 'http://' + ip : t('the IP shown on the device display')})
+    : t('Save and restart in ACCESS POINT mode?\n\nAfterwards connect to the WiFi "{s}" and open http://192.168.4.1', {s: $('ap_ssid').value});
+  if (!confirm(txt)) return;
+  if (await save()) {
+    msg(t('Restarting…') + ' ' + (fixed ? t('then open {u}', {u: 'http://' + ip}) : (sta ? t('the new address is shown on the device display.') : t('then reconnect to "{s}" and open http://192.168.4.1', {s: $('ap_ssid').value}))));
+    try { await fetch('/api/restart', {method: 'POST'}); } catch (e) {}
+  }
+}
+
+async function restart() {
+  if (!confirm(t('Restart the device now?'))) return;
+  msg('Restarting… back in about 20 s.');
+  try { await fetch('/api/restart', {method: 'POST'}); } catch (e) {}
+}
+
+async function wifiScan() {
+  const el = $('wifi_results'); el.innerHTML = '<div class="muted">Scanning...</div>';
+  try {
+    const r = await (await fetch('/api/wifi-scan')).json();
+    el.innerHTML = '';
+    (r.networks || []).forEach(n => {
+      const d = document.createElement('div');
+      d.textContent = n.ssid + '  (' + n.rssi + ' dBm)';
+      d.onclick = () => { $('wifi_ssid').value = n.ssid; el.innerHTML = ''; };
+      el.appendChild(d);
+    });
+    if (!(r.networks || []).length) el.innerHTML = '<div class="muted">' + esc(t(r.msg || 'No networks found')) + '</div>';
+  } catch (e) { el.innerHTML = '<div class="muted">Scan failed</div>'; }
+}
+
+async function poll() {
+  if (document.hidden) return;   // tab in the background: leave the device alone
+  try {
+    const st = await (await fetch('/api/status')).json();
+    hdr(st);
+    const net = NET = st.net || {}, sta = net.mode === 'sta';
+    if (net.mode === 'lan') {
+      badge($('n_badge'), 'LAN only', 'ok');
+      $('n_mode').textContent = t('WiFi off - LAN only');
+      ['n_ip', 'n_mask', 'n_gw', 'n_dns', 'n_assign', 'n_mac', 'n_extra'].forEach(id => $(id).textContent = '–');
+    } else {
+    badge($('n_badge'), sta ? 'Station' : (net.fallback ? 'Access point (fallback)' : 'Access point'), sta ? 'ok' : (net.fallback ? 'warn' : 'info'));
+    $('n_mode').textContent = sta ? t('Station in WiFi "{s}"', {s: net.ssid || ''})
+      : t(net.fallback ? 'Access point "{s}" - FALLBACK, home WiFi not reachable at boot' : 'Access point "{s}"', {s: net.ssid || ''});
+    $('n_ip').textContent = net.ip || '–'; $('n_mask').textContent = net.netmask || '–';
+    $('n_gw').textContent = net.gateway || '–'; $('n_dns').textContent = net.dns || '–';
+    $('n_assign').textContent = sta ? (net.static ? 'Static' : 'DHCP (from the router)') : 'Fixed (own access point)';
+    $('n_mac').textContent = net.mac || '–';
+    $('n_extra_l').textContent = sta ? 'Signal' : 'Devices in the access point';
+    $('n_extra').textContent = sta ? (net.rssi != null ? net.rssi + ' dBm' : '–') : (st.stations == null ? '–' : st.stations);
+    }
+    const l = net.lan || {}, up = !!l.ip;
+    badge($('l_badge'), !l.enabled ? 'off' : (up ? 'Connected' : (l.present ? 'No link' : 'Not found')),
+      !l.enabled ? 'info' : (up ? 'ok' : 'warn'));
+    $('l_msg').textContent = l.msg ? trServer(l.msg) : '–';
+    $('l_ip').textContent = l.ip || '–'; $('l_mask').textContent = l.netmask || '–';
+    $('l_gw').textContent = l.gateway || '–'; $('l_dns').textContent = l.dns || '–';
+    $('l_assign').textContent = up ? t(l.static ? 'Static' : 'DHCP (from the router)') : '–';
+    $('l_mac').textContent = l.mac || '–'; $('l_drv').textContent = l.driver || '–';
+    const tm = st.time || {};
+    $('d_clock').textContent = tm.source ? new Date(tm.unix * 1000).toLocaleString(LOCALE) + ' (' + t(tm.source) + ')' : t('clock not set');
+    $('d_mem').textContent = st.mem_free != null ? Math.round(st.mem_free / 1024) + ' KB' : '–';
+    $('d_fw').textContent = (st.fw_version || '–') + ' · ' + (st.board || '');
+    const pf = st.perf || {};
+    $('d_lag').textContent = pf.lag_max_ms != null ? fmt(pf.lag_avg_ms, 1) + ' ms ' + t('average') + ' · ' + pf.lag_max_ms + ' ms max · ' + pf.over_50ms + ' × > 50 ms' : '–';
+  } catch (e) {}
+}
+
+load().then(() => { poll(); setInterval(poll, 3000); });
+</script>

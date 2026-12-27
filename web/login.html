@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>__APP__ - Login</title>
+<link rel="icon" type="image/png" href="/static/assets/img/logo.png?v=__V__">
+<script src="/ui.js"></script>
+<script src="/static/assets/js/i18n.js?v=__V__"></script>
+<link rel="stylesheet" href="/static/assets/css/layout.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/components.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/app.css?v=__V__">
+<link rel="stylesheet" href="/static/assets/css/v2.css?v=__V__">
+<link rel="stylesheet" href="/static/hub.css?v=__V__">
+<style>
+/* Login: blue bar with the brand on the left, form on the right */
+body { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.lg-box { display: grid; grid-template-columns: 300px minmax(0, 1fr); width: min(860px, 100%); padding: 0; overflow: hidden; gap: 0; }
+.lg-side { display: flex; flex-direction: column; gap: 18px; padding: 30px 26px; background: linear-gradient(160deg, var(--primary-900), var(--primary-600)); color: #fff; }
+.lg-side img { height: 54px; width: auto; align-self: flex-start; }
+.lg-brand { font-family: Montserrat, Inter, sans-serif; font-size: 22px; font-weight: 700; letter-spacing: .06em; }
+.lg-side > p { margin: -12px 0 0; opacity: .85; font-size: 14px; }
+.lg-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.lg-facts li { display: grid; grid-template-columns: 30px 1fr; column-gap: 10px; font-size: 13px; line-height: 1.35; }
+.lg-facts svg { grid-row: span 2; width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.lg-facts span { opacity: .8; }
+.lg-side small { margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .25); opacity: .8; font-size: 12px; line-height: 1.4; }
+.lg-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 30px 32px 22px; }
+.lg-main form { display: flex; flex-direction: column; gap: 12px; }
+.lg-main h2 { font-size: 22px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.lg-main .lead { margin: -6px 0 2px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.lg-main label { display: grid; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
+.lg-main .input { width: 100%; padding: 10px 12px; background: var(--field); font-size: 15px; }
+.lg-main .btn { justify-content: center; width: 100%; padding: 11px 16px; font-size: 15px; margin-top: 4px; }
+.err { min-height: 18px; color: var(--error); font-size: 13px; }
+.note { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.lg-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.lg-foot svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.lg-foot .lang-sel { margin-left: auto; font-size: 12px; }
+@media (max-width: 760px) { .lg-box { grid-template-columns: 1fr; } .lg-side { display: none; } .lg-main { padding: 24px 20px 18px; } }
+</style>
+</head>
+<body>
+<main class="card lg-box">
+  <aside class="lg-side">
+    <img src="/static/assets/img/logo.png?v=__V__" alt="">
+    <div class="lg-brand" data-noi18n>__APP_TITLE__</div>
+    <p>M5Stack &middot; __TAGLINE__</p>
+    <ul class="lg-facts">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><b>Encrypted</b><span>HTTPS with the certificate of this device</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><b>Local</b><span>Login on the device, no cloud</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H8a2 2 0 0 0-2 2V10l-2 2 2 2v3.5a2 2 0 0 0 2 2h1"/><path d="M15 4.5h1a2 2 0 0 1 2 2V10l2 2-2 2v3.5a2 2 0 0 1-2 2h-1"/></svg><b>Data stays readable</b><span>Monitoring tools read /api/data without login</span></li>
+    </ul>
+    <small>The initial password is shown on the display of the device at start, until you set your own.</small>
+  </aside>
+  <div class="lg-main">
+    <form id="f_login" autocomplete="on">
+      <h2>Log in</h2>
+      <p class="lead">User name and password</p>
+      <label>User name<input class="input" id="l_user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Password<input class="input" id="l_pass" name="password" type="password" autocomplete="current-password" required></label>
+      <div class="err" id="l_err" role="alert"></div>
+      <button class="btn" type="submit">Continue</button>
+      <div class="note">Forgotten? Connect the device by USB and run <code>mpremote exec "import auth; auth.reset()"</code>. After a restart the display shows a new initial password.</div>
+    </form>
+    <form id="f_change" hidden autocomplete="off">
+      <h2>Set your own password</h2>
+      <p class="lead">You logged in with the initial password from the display. Please choose your own (at least 8 characters).</p>
+      <label>User name<input class="input" id="c_user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>New password<input class="input" id="c_pass" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Repeat new password<input class="input" id="c_pass2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <div class="err" id="c_err" role="alert"></div>
+      <button class="btn" type="submit">Save and continue</button>
+    </form>
+    <div class="lg-foot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span id="lg_conn">__APP__ &middot; local</span>
+      <select class="lang-sel" id="langSel" onchange="try{localStorage.setItem('oxinonLang',this.value)}catch(e){};location.reload()" data-noi18n>
+        <option value="de">Deutsch</option><option value="en">English</option></select></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tt = (s, v) => (window.t ? t(s, v) : s);
+const msgT = s => (window.trServer ? trServer(s) : s);
+const q = new URLSearchParams(location.search);
+$('langSel').value = window.APP_LANG || 'de';
+$('lg_conn').textContent = '__APP__ · ' + tt('local') + ' · ' + (location.protocol === 'https:' ? tt('encrypted (HTTPS)') : tt('not encrypted (HTTP)'));
+// only targets on this device
+function target() { const n = q.get('next') || '/'; return (n.startsWith('/') && !n.startsWith('//')) ? n : '/'; }
+let current = '';
+function showChange(user) {
+  $('f_login').hidden = true; $('f_change').hidden = false;
+  $('c_user').value = user || $('l_user').value || 'admin'; $('c_pass').focus();
+}
+$('f_login').addEventListener('submit', async ev => {
+  ev.preventDefault(); $('l_err').textContent = '';
+  const body = {user: $('l_user').value.trim(), password: $('l_pass').value};
+  try {
+    const r = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!d.ok) { $('l_err').textContent = msgT(d.msg || 'Login failed'); $('l_pass').select(); return; }
+    current = body.password;
+    if (d.must_change) { showChange(body.user); return; }
+    location.replace(target());
+  } catch (e) { $('l_err').textContent = tt('No connection to the device'); }
+});
+$('f_change').addEventListener('submit', async ev => {
+  ev.preventDefault(); $('c_err').textContent = '';
+  if ($('c_pass').value !== $('c_pass2').value) { $('c_err').textContent = tt('The two passwords are not the same'); return; }
+  try {
+    const r = await fetch('/api/password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({current: current, user: $('c_user').value.trim(), password: $('c_pass').value})});
+    const d = await r.json();
+    if (!d.ok) { $('c_err').textContent = msgT(d.msg || 'Error'); return; }
+    location.replace(target());
+  } catch (e) { $('c_err').textContent = tt('No connection to the device'); }
+});
+// already logged in (e.g. ?change=1 after the login with the initial password)?
+fetch('/api/auth').then(r => r.ok ? r.json() : null).then(d => {
+  if (!d) { $('l_user').focus(); return; }
+  if (d.must_change) { $('f_login').hidden = true; $('f_change').hidden = false; $('c_user').value = d.user;
+    const lbl = document.createElement('label'); lbl.innerHTML = tt('Current password') + '<input class="input" id="c_cur" type="password" autocomplete="current-password" required>';
+    $('c_user').closest('label').before(lbl); $('c_cur').addEventListener('input', e => { current = e.target.value; }); }
+  else location.replace(target());
+}).catch(() => $('l_user').focus());
+</script>
+</body>
+</html>
