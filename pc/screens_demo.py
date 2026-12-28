@@ -49,6 +49,8 @@ async def main():
     ids = {m.chat_name(c): c for c in m.chat_list()}
     shot("1_clock", "clock")
     shot("2_chats", "chats")
+    await m.send(ids["#test"], "Test angekommen, danke!")
+    await asyncio.sleep(0.5)
     A.open_chat(ids["#test"])
     shot("3_channel", "chats")
     A.on_nav("chats")

@@ -92,7 +92,7 @@ async def flow(c, g, node, dialogs):
     await g.wait_for_function("/<b>not<.b> Connected 1.5/.test(document.querySelector('#m_msgs').textContent)")      # shown as text, not translated
     await g.fill("#m_text", "Moin aus dem Browser")
     await g.press("#m_text", "Enter")
-    await g.wait_for_function("/gesendet/.test(document.querySelector('.mmsg.own:last-child')?.textContent)")
+    await g.wait_for_function("/gesendet, 2 Repeater/.test(document.querySelector('.mmsg.own:last-child')?.textContent)")
     assert node.sent[-1] == ("channel", 0, "Moin aus dem Browser")
     await g.fill("#m_text", "ä" * 80)
     assert await g.is_disabled("#m_send") and (await g.inner_text("#m_left")).startswith("-")

@@ -6,9 +6,12 @@ messenger uses. Serves one client at a time and drops the old one for a new one,
 """
 import asyncio
 import hashlib
+import hmac
 import struct
 import sys
 import time
+
+import cryptolib
 
 PUBLIC = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 
@@ -43,6 +46,8 @@ class FakeNode:
         self.queue = []                     # messages the node has kept
         self.ack_after = 0.15               # seconds until a direct message is confirmed, None = never
         self.echo = False
+        self.relays = [b"\xa2", b"\x3f", b"\xa2\x3f"]        # ways on which own flood messages are heard again
+        self.radio = True                   # reports received packets
         self.writer = None
         self.server = None
         self.port = 0
@@ -77,6 +82,19 @@ class FakeNode:
         """A message arrives over the air."""
         self.queue.append(frame)
         self.push(b"\x83")
+
+    def hear(self, kind, content, way=b"", route=1, delay=0.05):
+        """The radio of the node receives a packet."""
+        if self.radio:
+            raw = bytes([kind << 2 | route]) + (bytes(4) if route in (0, 3) else b"") + bytes([len(way)]) + way + content
+            if len(raw) + 3 <= 176:
+                asyncio.get_running_loop().call_later(delay, self.push, b"\x88\x1a\xa5" + raw)
+
+    @staticmethod
+    def seal(key, ts, text):
+        plain = ts + b"\0" + text.encode()
+        data = cryptolib.aes(key, 1).encrypt(plain + bytes(-len(plain) % 16))
+        return hmac.new(key.ljust(32, b"\0"), data, "sha256").digest()[:2] + data
 
     def kick(self):
         if self.writer:
@@ -134,6 +152,15 @@ class FakeNode:
             text = d[13:].decode()
             self.sent.append(("dm", d[7:13], text))
             code = hashlib.sha256(d).digest()[:4]
+            i = next((i for i in self.contacts if self.key(i)[:6] == d[7:13]), None)
+            sealed = d[7:8] + pubkey(20)[:1] + self.seal(b"S" * 16, d[3:7], text)
+            path = self.contacts[i][3] if i is not None else 0
+            if path == 255:
+                for w in self.relays:
+                    self.hear(2, sealed, w)
+            else:                           # known route: every repeater takes itself off the way
+                for n in range(path):
+                    self.hear(2, sealed, bytes(range(n)), 2)
             loop = asyncio.get_running_loop()
             if self.ack_after is not None:
                 loop.call_later(self.ack_after, self.push, b"\x82" + code + struct.pack("<I", 420))
@@ -145,6 +172,11 @@ class FakeNode:
         if c == 3:
             text = d[7:].decode()
             self.sent.append(("channel", d[2], text))
+            name, key = self.channels[d[2]]
+            head = hashlib.sha256(key).digest()[:1]
+            self.hear(5, head + self.seal(key, d[3:7], "Other: " + text + "?"), b"\x77")       # somebody else in the same second
+            for w in self.relays:
+                self.hear(5, head + self.seal(key, d[3:7], self.name + ": " + text), w, 0 if self.scope else 1)
             if self.echo:
                 asyncio.get_running_loop().call_later(1.5, self.incoming, self.channel(d[2], "Alice: Gehört, @[{}]: {}".format(self.name, text), int(time.time()), 2, -3.25))
             return [b"\0"]

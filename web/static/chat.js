@@ -69,7 +69,11 @@ const MC = {
   status(m) {
     if (!m.own) return [m.hops == null ? '' : m.hops === 0 ? t('direct') : m.hops === 1 ? t('1 hop') : t('{n} hops', {n: m.hops}), m.snr == null ? '' : 'SNR ' + fmt(m.snr, 1)].filter(Boolean).join(' · ');
     const s = {pending: 'sending', delivered: 'delivered', unconfirmed: 'not confirmed', failed: 'not sent'}[m.status] || 'sent';
-    return t(s) + (m.note && (m.status === 'delivered' || m.status === 'failed') ? ' (' + trServer(m.note) + ')' : '');
+    return t(s) + (m.note && (m.status === 'delivered' || m.status === 'failed') ? ' (' + trServer(m.note) + ')' : '') + MC.repeaters(m);
+  },
+  repeaters(m) {        // how many passed it on; for a delivered message with a known route the note already says it
+    if (m.reps == null || (m.status === 'delivered' && !m.note.startsWith('flood'))) return '';
+    return ', ' + (m.reps === 0 ? t('no repeater heard') : m.reps === 1 ? t('1 repeater') : t('{n} repeaters', {n: m.reps}));
   },
   show(bottom) {
     const box = $('m_msgs'), stick = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 60;

@@ -253,7 +253,8 @@ def _node_facts():
     heard = sum([1 for c in M.contacts.values() if c["seen"] and now - c["seen"] < 86400])
     lines = ("{} contacts, {} heard today".format(len(M.contacts), heard) if M.contacts else "",
              "Messages could not be saved" if M.store.error else "")
-    return M.info.get("name") or "MeshCore", label, color, M.battery if M.online else None, lines
+    bat = M.battery if M.online and M.battery and M.battery[1] is not None else None       # 0 V = node without a battery
+    return M.info.get("name") or "MeshCore", label, color, bat, lines
 
 
 def clock_cards(d, cfg, full):
@@ -455,6 +456,7 @@ QR_BTN = (SIDE_X - 148, TOP + 6, 136, 54)
 DEL_BTN = (SIDE_X - 296, TOP + 6, 136, 54)
 AREA_Y = TOP + 66
 TEXT_W = 840
+ROUND = 8                                   # corners of the messages; the buttons have 14
 
 
 def _input_y():
@@ -481,6 +483,11 @@ def _status(m):
         s = {"pending": "sending ...", "delivered": "delivered", "unconfirmed": "not confirmed", "failed": "not sent"}.get(m["status"], "sent")
         if m["note"] and m["status"] in ("delivered", "failed"):
             s += " (" + m["note"] + ")"
+        n = m.get("reps")
+        if n == 0:
+            s += ", no repeater heard"
+        elif n and not (m["status"] == "delivered" and m["note"][:5] != "flood"):       # there the route already says it
+            s += ", {} repeater{}".format(n, "" if n == 1 else "s")
         if m["status"] in ("unconfirmed", "failed"):
             s += " - tap to send again"
         return s
@@ -505,8 +512,8 @@ def _rows(d, msgs, dm, cfg, need):
         left = fit(d, left, "tiny", TEXT_W // 2)
         w = max([width(d, ln) for ln in lines] + [width(d, left, "tiny") + width(d, right, "tiny") + 40]) + 32
         col = disp.ALERT_RED if m["status"] == "failed" else disp.AMBER if m["status"] == "unconfirmed" or m["mention"] else disp.FG_DIM
-        for ln in reversed(lines):
-            _BUF.append((TEXT_H, "text", m["own"], w, ln, "", disp.FG, m))
+        for i, ln in enumerate(reversed(lines)):
+            _BUF.append((TEXT_H, "text" if i else "end", m["own"], w, ln, "", disp.FG, m))
         _BUF.append((HEAD_H, "head", m["own"], w, left, right, col, m))
         _BUF.append((GAP, "gap", False, 0, "", "", 0, None))
         h += len(lines) * TEXT_H + HEAD_H + GAP
@@ -582,7 +589,11 @@ def _conversation(d, cfg):
         x = SIDE_X - 24 - w if own else 16
         bg = OWN if own else CARD
         d.clear_rect(0, yy, SIDE_X - 8, hh)
-        d.rect(x, yy, w, hh, bg, fill=True)
+        if kind == "text":
+            d.rect(x, yy, w, hh, bg, fill=True)
+        else:                                           # round at the top or at the bottom of the message
+            d.round_rect(x, yy, x + w - 1, yy + hh - 1, ROUND, bg)
+            d.rect(x, yy + (ROUND if kind == "head" else 0), w, hh - ROUND, bg, fill=True)
         if kind == "head":
             put(d, left, x + 16, yy + 4, disp.ACCENT if not own else disp.FG_DIM, "tiny", bg)
             draw_right(d, right, x + w - 16, yy + 4, col, "tiny", bg)

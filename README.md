@@ -20,7 +20,7 @@ official one of MeshCore or M5Stack.
 
 - **Chats:** all channels of the node and direct messages, unread counter, mentions, history (last 100 messages per chat).
 - **Writing:** keyboard on the display (German or US layout, with ä ö ü ß) or in the browser. Direct messages show whether they were
-  delivered, by which route and how fast; what was not confirmed can be sent again. Tap a channel message to answer its sender.
+  delivered, by which route and how fast, and how many repeaters in reach have passed it on; what was not confirmed can be sent again. Tap a channel message to answer its sender.
 - **USB keyboard:** plug it into the USB-A socket and write, see below.
 - **Channels:** create a channel in the list of chats, private with a random key or open by its name. The QR code to join it with the MeshCore
   app is shown afterwards and at any time with the button "QR code" in the channel. It contains the key of the channel.

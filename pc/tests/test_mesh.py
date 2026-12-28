@@ -355,3 +355,56 @@ def test_room_message_names_the_author(tmp_path):
         assert await until(lambda: texts(m, dm(3)) == ["im Raum"])
         assert m.store.chats[dm(3)]["msgs"][0]["from"] == "Jörg Süd 🚲"
     play(tmp_path, story)
+
+
+def test_repeaters_that_pass_on_a_message_are_counted(tmp_path, monkeypatch):
+    """Channel: read with the key. Direct message: recognised by both ends and the length. Nobody else's packets count."""
+    monkeypatch.setattr(mesh, "ECHO_S", 0.6)
+
+    async def story(node, m):
+        cid = chat(m, "#test")
+        assert (await m.send(cid, "Grüße 👍"))[0]
+        x = m.store.chats[cid]["msgs"][-1]
+        assert await until(lambda: x.get("reps") == 2)                      # a2, 3f and a2 > 3f: two repeaters
+        node.scope = "de"                                                   # with region the packet has 4 bytes more
+        await m.send(cid, "Region")
+        y = m.store.chats[cid]["msgs"][-1]
+        assert await until(lambda: y.get("reps") == 2)
+        node.contacts[0][3] = 255
+        await m.rescan()
+        await m.send(dm(0), "Moin")                                         # flood
+        a = m.store.chats[dm(0)]["msgs"][-1]
+        await m.send(dm(1), "Moin")                                         # known route with 2 hops
+        b = m.store.chats[dm(1)]["msgs"][-1]
+        assert await until(lambda: a.get("reps") == 2 and b.get("reps") == 2 and a["status"] == b["status"] == "delivered")
+        node.relays = []
+        await m.send(cid, "Hört mich jemand?")
+        none = m.store.chats[cid]["msgs"][-1]
+        assert none.get("reps") is None
+        assert await until(lambda: none.get("reps") == 0)                   # only after the time is over
+        long = "x" * m.max_bytes(cid)                                       # does not fit into the report of the node: unknown, not 0
+        await m.send(cid, long)
+        assert await until(lambda: not m._echoes)
+        assert "reps" not in m.store.chats[cid]["msgs"][-1]
+        for bad in (b"\x88", b"\x88\0\0\x15", b"\x88\0\0\x15\xc1a", b"\x88\0\0\x15\x05ab", b"\x88\0\0\x14\0\0\0\0", b"\x88\0\0\x15\0abc"):
+            m._heard(P.radio_packet(bad))
+        m.store.flush()
+        s = mesh_store.Store(m.store.path)
+        await s.load()
+        assert [z.get("reps") for z in s.chats[cid]["msgs"]] == [2, 2, 0, None] and s.chats[dm(0)]["msgs"][0]["status"] == "delivered"
+        await s.compact()
+        s = mesh_store.Store(m.store.path)
+        await s.load()
+        assert [z.get("reps") for z in s.chats[cid]["msgs"]] == [2, 2, 0, None]
+    play(tmp_path, story)
+
+
+def test_node_that_does_not_report_packets(tmp_path, monkeypatch):
+    monkeypatch.setattr(mesh, "ECHO_S", 0.2)
+
+    async def story(node, m):
+        cid = chat(m, "#test")
+        await m.send(cid, "Moin")
+        assert await until(lambda: not m._echoes)
+        assert "reps" not in m.store.chats[cid]["msgs"][-1]
+    play(tmp_path, story, before=lambda n: setattr(n, "radio", False))

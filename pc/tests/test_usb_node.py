@@ -71,6 +71,25 @@ def test_connect_unplug_and_switch_back(tmp_path, usb, monkeypatch):
     play(tmp_path, story)
 
 
+def test_mute_node_gets_a_new_start(tmp_path, usb, monkeypatch):
+    """Seen on the device: after a restart of the Tab5 the node was there but did not answer until its power was switched off."""
+    ask, pause = mesh.Mesh._request, mesh.Mesh._pause
+    monkeypatch.setattr(mesh.Mesh, "_request", lambda self, data, want, timeout_ms=5000, item=None: ask(self, data, want, 300, item))
+    monkeypatch.setattr(mesh.Mesh, "_pause", lambda self, s: pause(self, 0.05))
+
+    async def story(node, m):
+        node.mute.add("all")
+        usb.port = node.port
+        assert await until(lambda: usb.log.count("SerialHost") == 2)
+        assert "HIDHost" not in usb.log[usb.log.index("SerialHost"):]       # the keyboard did not take the socket meanwhile
+        node.mute.clear()
+        assert await until(lambda: m.online)
+        power = usb.opened
+        await asyncio.sleep(0.5)
+        assert usb.opened == power
+    play(tmp_path, story)
+
+
 def test_wrong_device_and_old_firmware(tmp_path, usb):
     async def story(node, m):
         usb.device, usb.port = (0x0781, 0x5581, False), node.port

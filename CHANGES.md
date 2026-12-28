@@ -1,5 +1,13 @@
 # Changes
 
+## 0.9.0 (2026-12-28)
+
+- Own messages show how many repeaters have passed them on, on the display and in the browser. Counted for one minute are the repeaters the node hears
+  and those before them on the way; there may be more further away. "No repeater heard" appears only in channels and only when it is certain.
+- Messages on the display have slightly rounded corners.
+- Fixed: "Screen error (clock)" with a node that has no battery (powered by USB only).
+- A node at the USB socket that has stopped answering, for example after a restart of the Tab5, is started again by switching its power off and on.
+
 ## 0.8.0 (2026-12-28)
 
 - Manage repeaters by radio: page Contacts, open a repeater, "Manage". Login with the password of the repeater, status (battery, running time, radio and packet

@@ -12,6 +12,11 @@ from binascii import hexlify, unhexlify
 
 from mesh_text import clean, decode
 
+try:
+    import cryptolib
+except ImportError:                 # firmware without it: repeated channel messages are not recognised
+    cryptolib = None
+
 MAX_FRAME = 300
 MAX_TEXT = 160                  # bytes, not characters (firmware MAX_TEXT_LEN)
 MAX_CLI = 170
@@ -25,6 +30,8 @@ MESSAGES = (DM, CHANNEL_MSG, DM_V3, CHANNEL_MSG_V3)
 # notifications
 P_ADVERT, P_PATH, P_ACK, P_WAITING, P_TRACE, P_NEW_CONTACT, P_DELETED = 0x80, 0x81, 0x82, 0x83, 0x89, 0x8A, 0x8F
 P_LOGIN_OK, P_LOGIN_FAIL, P_STATUS = 0x85, 0x86, 0x87         # answers of a repeater
+P_RADIO = 0x88                                                # every packet the radio of the node receives, as it is
+MAX_RADIO = 160                 # longest encrypted text that surely fits into P_RADIO (frames have 172 bytes in older firmware)
 
 CHAT, REPEATER, ROOM, SENSOR = 1, 2, 3, 4
 TYPES = {CHAT: "Chat", REPEATER: "Repeater", ROOM: "Room", SENSOR: "Sensor"}
@@ -320,6 +327,35 @@ def message(d):
 
 def lines(raw):
     return "".join([ch if ch == "\n" or ord(ch) >= 32 else " " for ch in decode(raw)]).strip()
+
+
+def radio_packet(d):
+    """P_RADIO -> (type of the content, flood?, repeaters on the way, content), None = damaged. Flood: the repeaters that have
+    passed it on so far; direct: those that still have to."""
+    d = bytes(d[3:])
+    if len(d) < 2:
+        return None
+    i = 5 if d[0] & 3 in (0, 3) else 1                      # with region: 4 bytes more
+    if len(d) <= i or d[i] >> 6 == 3:
+        return None
+    size, n = (d[i] >> 6) + 1, d[i] & 0x3F
+    i += 1
+    if len(d) < i + n * size:
+        return None
+    return d[0] >> 2 & 15, d[0] & 3 < 2, [d[i + k * size:i + (k + 1) * size] for k in range(n)], d[i + n * size:]
+
+
+def sealed_size(n):
+    """Length of n bytes after the encryption"""
+    return (n + 15) // 16 * 16
+
+
+def is_channel_text(content, key, ts, text):
+    """Is this content of a radio packet (type 5) the message `text` that was sent at `ts` in the channel with this key?"""
+    if cryptolib is None or len(content) < 19 or len(content) % 16 != 3 or content[0] != hashlib.sha256(key).digest()[0]:
+        return False
+    plain = cryptolib.aes(key, 1).decrypt(content[3:])
+    return plain[:4] == struct.pack("<I", ts) and plain[5:].rstrip(b"\0").endswith(b": " + text.encode())
 
 
 def login_role(d):

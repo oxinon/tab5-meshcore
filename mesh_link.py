@@ -36,6 +36,7 @@ class Link:
         self.sock = None
         self._poller = None
         self.closed_by_node = False
+        self.heard = False              # has the node sent anything?
         self._lock = asyncio.Lock()
         self._want = None               # codes that finish the command in flight
         self._item = None               # function for the parts of a list
@@ -123,6 +124,7 @@ class Link:
 
     def _dispatch(self, frame):
         code = frame[0]
+        self.heard = True
         if self.lan:
             httpc.LAST_OK[0] = ticks_ms()                   # sign of life for lan_guard
         if code < 0x80:

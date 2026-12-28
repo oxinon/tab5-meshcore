@@ -171,6 +171,8 @@ async def main():
     await until(lambda: m.store.chats[ids["#test"]]["msgs"][-1]["own"])
     assert m.store.chats[ids["#test"]]["msgs"][-1]["text"] == "Hö€", m.store.chats[ids["#test"]]["msgs"][-1]
     assert b'"ok": true' in await api("POST", "/api/send", ('{"id": "%s", "text": "Grüße 👍"}' % ids["Alice"]).encode())
+    if P.cryptolib:
+        await until(lambda: m.store.chats[ids["#test"]]["msgs"][-1].get("reps") == 2)
     x = m.store.chats[ids["Alice"]]["msgs"][-1]
     await until(lambda: x["status"] == "delivered")
     await until(lambda: m.store.chats[ids["Alice"]]["msgs"][-1]["text"] == "Echo: Grüße 👍")

@@ -31,6 +31,8 @@ RESCAN_S = 600
 CONTACTS_S = 5                  # adverts often come in bursts
 NO_DM = (P.REPEATER, P.SENSOR)
 NOTES = 30
+USB_SILENT = 2                  # connections over USB without any answer, then the node gets its power switched off and on
+ECHO_S = 60                     # so long repeaters are counted that pass on an own message
 
 
 def new_key():
@@ -68,6 +70,8 @@ class Mesh:
         self._buffered = False
         self._acks = []         # confirmations that came before the answer of the node
         self._open = []         # own messages waiting for a confirmation: (code, chat, msg, deadline, route)
+        self._echoes = []       # own messages whose repetitions are counted: see _listen()
+        self._radio = False     # the node reports what its radio receives
         self._trace = None
         self._last_ts = 0
         self.repeaters = repeater.Repeaters(self)
@@ -182,7 +186,7 @@ class Mesh:
         await self.store.load()
         self.loaded = True
         self.changed()
-        failed = kicks = 0
+        failed = kicks = silent = 0
         while True:
             host, port = self._target
             self._restart = self._wake = False
@@ -220,6 +224,14 @@ class Mesh:
             kicked = link.closed_by_node
             link.close()
             self._give_up_waiting()
+            self._check_echoes(True)
+            self._radio = False
+            # After a restart of the Tab5 a node may be there but mute; seen with a Heltec V4, helped by a new start
+            silent = silent + 1 if usb and not link.heard and not self._restart else 0
+            if silent >= USB_SILENT:
+                silent = 0
+                print("mesh: node at the USB socket is mute, power off and on")
+                usb_port.power_off()
             if self._restart:
                 kicks = 0
                 continue
@@ -269,6 +281,7 @@ class Mesh:
             if self._waiting:
                 await self._fetch()
             self._check_acks()
+            self._check_echoes()
             if self._contacts_changed and ticks_diff(now, near) >= CONTACTS_S * 1000:
                 near = now
                 self._contacts_changed = False
@@ -375,6 +388,10 @@ class Mesh:
             self._received(P.message(d))
         elif code == P.P_WAITING:
             self._waiting = True
+        elif code == P.P_RADIO:
+            self._radio = True
+            if self._echoes:
+                self._heard(P.radio_packet(d))
         elif code == P.P_ACK:
             c, ms = P.ack(d)
             self._acks.append((c, ms))
@@ -460,6 +477,54 @@ class Mesh:
         self._open = []
         self._acks = []
 
+    # Repeaters that pass on an own message are heard by the node like any other packet. This finds those in reach of the node
+    # and the ones before them on the way; what happens further away stays unknown.
+    def _listen(self, cid, msg, ts, key=None, contact=None):
+        """key: of the channel, or contact: the recipient"""
+        e = {"chat": cid, "msg": msg, "ts": ts, "key": key, "end": ticks_add(ticks_ms(), ECHO_S * 1000), "names": set(), "content": None, "head": b"",
+             "hops": 0, "size": P.sealed_size(5 + len(msg["text"].encode()))}
+        if contact:
+            e["head"], e["hops"] = P.unhex(contact["key"][:2] + self.info["key"][:2]), contact["hops"] or 0
+        self._echoes.append(e)
+        return e
+
+    def _heard(self, p):
+        if p is None:
+            return
+        kind, flood, way, content = p
+        for e in reversed(self._echoes):        # a direct message cannot be read here: the latest that fits
+            if e["content"] is None:
+                if e["key"]:
+                    if kind != 5 or not P.is_channel_text(content, e["key"], e["ts"], e["msg"]["text"]):
+                        continue
+                elif kind != 2 or content[:2] != e["head"] or len(content) != 4 + e["size"]:
+                    continue
+                e["content"] = content
+            elif e["content"] != content:
+                continue
+            if flood:
+                e["names"].update(way)
+                n = len(e["names"])
+            else:
+                n = e["hops"] - len(way)
+            if n > (e["msg"].get("reps") or 0):
+                e["msg"]["reps"] = n
+                self.changed()
+            return
+
+    def _check_echoes(self, all_=False):
+        now = ticks_ms()
+        for e in [e for e in self._echoes if all_ or ticks_diff(e["end"], now) <= 0]:
+            self._echoes.remove(e)
+            m = e["msg"]
+            # "none" only if it is certain: long messages do not fit into the report of the node
+            if not all_ and e["key"] and self._radio and m.get("reps") is None and P.cryptolib and \
+                    P.sealed_size(7 + len((self.info.get("name", "") + m["text"]).encode())) <= P.MAX_RADIO:
+                m["reps"] = 0
+                self.changed()
+            if m.get("reps") is not None:
+                self.store.set_reps(e["chat"], m)
+
     def _forget(self, key):
         if self.contacts.pop(key, None) is not None:
             self.contacts_ver += 1
@@ -504,6 +569,9 @@ class Mesh:
         msg = self.store.add(chat_id, {"ts": ts, "own": True, "from": "", "text": text, "status": "pending" if dm else "",
                                        "note": "", "snr": None, "hops": None, "mention": False})
         self.changed()
+        slot = self.slot_of(chat_id)
+        # before sending: the first repeater may be faster than the answer of the node
+        echo = self._listen(chat_id, msg, ts, contact=c) if dm else self._listen(chat_id, msg, ts, self.channels[slot]["key"])
         try:
             if dm:
                 d = await self._command(P.send_dm(c["key"], text, ts), (P.MSG_SENT, P.ERR))
@@ -513,8 +581,10 @@ class Mesh:
                 self._open.append((code, chat_id, msg, ticks_add(ticks_ms(), int(wait * 1.2) if wait else 8000), route))
                 self._check_acks()              # the confirmation may have been faster
             else:
-                await self._command(P.send_channel(self.slot_of(chat_id), text, ts))
+                await self._command(P.send_channel(slot, text, ts))
         except LinkError as e:
+            if echo in self._echoes:
+                self._echoes.remove(echo)
             self.store.set_status(chat_id, msg, "failed", str(e))
             self.changed()
             return False, "Not sent: {}".format(e)

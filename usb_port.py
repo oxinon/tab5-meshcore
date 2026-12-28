@@ -29,6 +29,12 @@ def open_serial():
     return _port
 
 
+def power_off():
+    """Takes the power off the socket for a node that has stopped answering; the next open_serial() switches it on again."""
+    release()
+    NODE[0] = True                                  # still belongs to the node, not to the keyboard
+
+
 def release():
     """Gives the socket back to the keyboard."""
     global _port

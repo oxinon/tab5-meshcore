@@ -262,6 +262,16 @@ def test_clock_page_shows_node_and_latest_messages(loaded):
     A.on_nav("clock")
 
 
+def test_pages_with_a_node_without_battery(loaded):
+    """Powered by USB only, the node reports 0 V: there is no percentage."""
+    cfg, m = loaded
+    m.battery = P.battery(b"\x0c\0\0")
+    assert m.battery == (0, None)
+    tx = render("clock", cfg)
+    assert "Online" in tx and "LATEST MESSAGES" in tx and not any(" V" in t for t in tx)
+    render("node", cfg)
+
+
 def test_clock_page_without_connection(loaded):
     cfg, m = loaded
     m.state = "lost"

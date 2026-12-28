@@ -56,7 +56,7 @@ class Store:
             self.since = hal.ticks_ms()
 
     def add(self, chat_id, msg):
-        """msg: ts, own, from, text, status, note, hops, snr, mention"""
+        """msg: ts, own, from, text, status, note, hops, snr, mention; later perhaps reps: repeaters that passed it on"""
         c = self.chat(chat_id)
         msg["id"] = self.next_id
         self.next_id += 1
@@ -79,6 +79,10 @@ class Store:
         msg["status"], msg["note"] = status, note
         if status != "pending":
             self._write({"u": msg["id"], "c": chat_id, "s": status, "n": note})
+
+    def set_reps(self, chat_id, msg):
+        """Saves the number of repeaters (msg["reps"]), once at the end of the counting."""
+        self._write({"e": msg["reps"], "c": chat_id, "u": msg["id"]})
 
     def remove(self, chat_id, msg):
         c = self.chats.get(chat_id)
@@ -126,7 +130,7 @@ class Store:
     @staticmethod
     def _record(chat_id, m):
         r = {"i": m["id"], "c": chat_id, "t": int(m["ts"]), "x": m["text"]}
-        for k, short in (("from", "f"), ("status", "s"), ("note", "n"), ("snr", "q"), ("hops", "h")):
+        for k, short in (("from", "f"), ("status", "s"), ("note", "n"), ("snr", "q"), ("hops", "h"), ("reps", "e")):
             if m.get(k) not in (None, ""):
                 r[short] = m[k]
         if m["own"]:
@@ -142,12 +146,16 @@ class Store:
             c["msgs"].append({"id": r["i"], "ts": r["t"], "own": bool(r.get("o")), "from": r.get("f", ""), "text": r["x"],
                               "status": r.get("s", ""), "note": r.get("n", ""), "snr": r.get("q"), "hops": r.get("h"),
                               "mention": bool(r.get("m"))})
+            if "e" in r:
+                c["msgs"][-1]["reps"] = r["e"]
             if len(c["msgs"]) > PER_CHAT:
                 del c["msgs"][0]
             self.next_id = max(self.next_id, r["i"] + 1)
         elif "u" in r:
             m = self.find(cid, r["u"])
-            if m:
+            if m and "e" in r:
+                m["reps"] = r["e"]
+            elif m:
                 m["status"], m["note"] = r["s"], r.get("n", "")
         elif "r" in r:
             self.chat(cid)["read"] = r["r"]
