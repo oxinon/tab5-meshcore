@@ -14,9 +14,11 @@ import time
 import config_store
 PORT, DATA = int(sys.argv[1]), sys.argv[2]
 config_store.set_data_dir(DATA)
+import M5
 import app
 import app_screens as A
 import display as disp
+import hal
 import mesh
 import mesh_proto as P
 import mesh_store
@@ -28,6 +30,7 @@ import screens
 import fake_camera
 import fake_tiles
 
+M5.hal_axes = hal.ACCEL_RIGHT, hal.ACCEL_UP
 cfg = config_store.load_config()
 app.setup(cfg, lambda: config_store.save_config(cfg))
 ntp_clock._source = "pc"
@@ -77,6 +80,34 @@ def press(*keys):
         screens.draw_screen(d, "chats", cfg, False)
 
 
+async def turned(m):
+    """The display loop of main.py with a Tab5 that is turned: upright, all pages, back to landscape."""
+    src = open(HERE + "/../main.py").read()
+    ns = {"__name__": "main_test"}
+    exec(src[:src.index("\ntry:\n    asyncio.run(main())")], ns)
+    loop = asyncio.create_task(ns["display_task"](d, cfg))
+    await until(lambda: "cc_box" in A.DRAWN)
+    r, u = M5.hal_axes
+    for upright in (True, False, True):
+        a = [0.0, 0.0, 0.1]
+        axis, sign = r if upright else u
+        a[axis] = 0.98 * sign
+        M5.Imu.accel = tuple(a)
+        await until(lambda: d.portrait == upright)
+        await until(lambda: "cc_box" in A.DRAWN)
+        assert (d.WIDTH, d.HEIGHT) == ((720, 1280) if upright else (1280, 720)) and screens.W == A.W == d.WIDTH
+    loop.cancel()
+    for page in screens.active_screens():
+        draw(page)
+    A.on_nav("chats")
+    A.open_chat(m.chat_list()[0], True)
+    draw("chats")
+    press("h", "SIGNS", "€", "SIGNS", "DEL", "DEL")
+    A.on_nav("chats")
+    screens.turn(d, False)
+    print("turned ok")
+
+
 async def main():
     draw("node")
     assert b'"ok": true' in await api("POST", "/api/app", ('{"node": {"host": "127.0.0.1", "port": %d}}' % PORT).encode())
@@ -89,6 +120,8 @@ async def main():
     for page in screens.active_screens():
         draw(page)
         print(page, "ok")
+    A.on_nav("chats")                      # leaves the map: its server is only simulated further down
+    await turned(m)
     # new private channel on the display, then its QR code; keys of a USB keyboard
     A.on_nav("chats")
     A.start_new()

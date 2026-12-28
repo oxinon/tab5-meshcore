@@ -2,7 +2,7 @@
 Entry point of Tab5 MeshCore -- system part.
 
 M5Stack Tab5 (ESP32-P4), tab5-firmware or UIFlow2, optionally LAN Module PoE (W5500). Procedure:
-  1. Load settings, display (1280x720 landscape) with colour scheme, boot log
+  1. Load settings, display (landscape or upright, posture.py) with colour scheme, boot log
   2. Clock from the RTC, LAN (eth.py), WiFi (wifi_manager.py: off, AP or station), NTP
   3. Create the application (app.setup), web server (HTTP + HTTPS), tasks of the application (app.tasks)
   4. Background: net_task (LAN/WiFi, late LAN address, NTP every hour), gc_task, perf.run,
@@ -41,6 +41,7 @@ import logo as logo_mod
 import perf
 import lan_guard
 import diag
+import posture
 import screens
 import usb_keyboard
 import app
@@ -316,6 +317,7 @@ async def display_task(d, cfg):
             t = ts = time.ticks_ms()
         perf.draw(name, time.ticks_diff(time.ticks_ms(), t))
 
+    last_pos = time.ticks_ms()
     d.clear(disp.BLACK)
     await show(name)
     now = time.ticks_ms()
@@ -331,6 +333,16 @@ async def display_task(d, cfg):
             d.clear(disp.BLACK)
             await show()
             last_draw = now
+
+        if d.auto and time.ticks_diff(now, last_pos) >= posture.POLL_MS:
+            last_pos = now
+            upright = posture.poll()
+            if upright is not None and upright != d.portrait:
+                TAPS.clear()                    # they belong to the old picture
+                screens.turn(d, upright)
+                await show()
+                last_draw = time.ticks_ms()
+                continue
 
         if usb_keyboard.KEYS:
             # All waiting keys at once, then draw: fast typing must not wait for the display
@@ -413,6 +425,9 @@ async def main():
     cfg = config_store.load_config()
     disp.set_theme(cfg.get("display", {}).get("theme"))
     d = disp.Display(rotation=cfg.get("display", {}).get("rotation", "auto"))
+    if d.auto and posture.at_boot(time.sleep_ms):
+        d.turn(True)
+    screens.arrange(d.portrait)
     ntp_clock.configure(cfg)
     boot_diagnostics(d, cfg)
     t = time.ticks_ms()

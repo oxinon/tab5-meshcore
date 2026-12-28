@@ -71,7 +71,10 @@ class _Surface:
         return self.h
 
     def setRotation(self, r):
-        pass
+        w, h = (1280, 720) if r % 2 else (720, 1280)
+        if (w, h) != (self.w, self.h):
+            self.w, self.h = w, h
+            self.pix = bytearray(w * h * 3)
 
     def setTextSize(self, n):
         self.text_size = n
@@ -342,8 +345,10 @@ Touch = _Touch()
 
 
 class _Imu:
+    accel = (0.001, -0.002, 1.0)        # flat on the table
+
     def getAccel(self):
-        return (0.001, -0.002, 1.0)
+        return self.accel
 
 
 Imu = _Imu()

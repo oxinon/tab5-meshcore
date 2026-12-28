@@ -3,6 +3,7 @@ Display pages of Tab5 MeshCore: "chats" (list and open conversation with keyboar
 
 draw(d, name, cfg, full) is a generator (yield after a few drawing calls). DRAWN remembers what is on the screen; with
 full=False only what differs is drawn. So a refresh can be interrupted at any time (RESUMABLE).
+arrange(portrait) sets all places on the screen, for landscape or upright.
 touch(name, x, y, cfg) -> True (refresh), "full" (draw the page again), ("goto", page), False.
 Texts on the device are English; the fonts are ASCII, umlauts are drawn by mesh_text.
 """
@@ -31,9 +32,7 @@ TITLES = {"chats": "Chats", "contacts": "Contacts", "map": "Map", "node": "Node"
 NO_CYCLE = ("map",)                         # the map server sees the area: only when somebody opens the page
 RESUMABLE = ("chats", "contacts", "map", "node")
 
-TOP, NAV_Y, W = 64, 636, 1280              # as in screens (which imports this module, so it has no values yet)
-SIDE_X, SIDE_W = 1128, 136                  # column with buttons on the right
-LIST_W = SIDE_X - 32
+TOP = 64                                    # as in screens (which imports this module, so it has no values yet)
 BTN_H = 58
 OWN = 0x24384A                              # background of own messages
 READ_MS = 120000                            # an open conversation only counts as read if somebody is there
@@ -51,6 +50,89 @@ S = {"scan": None,                          # reading a QR code: {"what": channe
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
 _LAYOUT = {}                                # message id -> lines, for the open conversation
+
+
+def arrange(portrait):
+    """All places on the screen. Called by screens.arrange(); the page has to be drawn completely afterwards.
+    Landscape: buttons in a column on the right. Upright: lists over the whole width, buttons in a row below them."""
+    global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
+    global TITLE_W, QR_BTN, DEL_BTN, OLDER, NEWER, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W, N_FIELD, N_KINDS, N_SCAN, N_CREATE, N_TEXT
+    global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY
+    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, R_TABS, R_TITLE, M_W, M_H, M_BTN
+    keyboard.arrange(portrait)
+    PORTRAIT = bool(portrait)
+    W, NAV_Y = (720, 1124) if portrait else (1280, 636)
+    KB_Y = NAV_Y - keyboard.HEIGHT              # 388, upright 812
+    SIDE_X, SIDE_W = W - 152, 136               # column with buttons on the right
+    LIST_W = W - 32 if portrait else SIDE_X - 32
+    LIST_END = W if portrait else SIDE_X - 10   # touches right of it do not belong to the list
+    three = [(16 + i * 232, 224) for i in range(3)]             # upright: three boxes side by side
+    # clock page: node and latest messages
+    x, y, w = (16, TOP + 504, 688) if portrait else (648, TOP + 16, 608)
+    CC_NODE, CC_MSG = (x, y, w, 204), (x, y + (216 if portrait else 220), w, 320)
+    CC_ROW_Y = CC_MSG[1] + 54
+    # lists: up, down, all read; "+ Channel"
+    if portrait:
+        y = NAV_Y - 74
+        SIDE = _row(y) + [(560, y, 144, 66)]
+        ADD = (400, y, 152, 66)
+        ROWS = (y - 6 - TOP - 6) // ROW_H       # 12
+    else:
+        SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 116, SIDE_W, 96), (SIDE_X, NAV_Y - 74, SIDE_W, 66)]
+        ADD = (SIDE_X, NAV_Y - 152, SIDE_W, 66)
+        ROWS = 7
+    C_ADD, C_ME = ADD, SIDE[2]
+    # conversation; upright its buttons are in a second row
+    if portrait:
+        QR_BTN, DEL_BTN, OLDER, NEWER = [(16 + i * 174, TOP + 66, 166, 54) for i in range(4)]
+        TITLE_W, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W = 544, TOP + 126, W, W - 16, 580, 346
+    else:
+        QR_BTN, DEL_BTN = (SIDE_X - 148, TOP + 6, 136, 54), (SIDE_X - 296, TOP + 6, 136, 54)
+        OLDER, NEWER = (SIDE_X, TOP + 6, SIDE_W, 54), (SIDE_X, TOP + 66, SIDE_W, 54)
+        TITLE_W, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W = 938, TOP + 66, SIDE_X - 8, SIDE_X - 24, 840, 640
+    # new channel, login at a repeater
+    N_FIELD, N_CREATE = (16, TOP + 72, SIDE_X - 28, BTN_H), (SIDE_X, TOP + 72, SIDE_W, BTN_H)
+    w = 340 if portrait else 360
+    N_KINDS = ((16, TOP + 142, w, 54), (W - 356 if portrait else 392, TOP + 142, w, 54))
+    N_SCAN, N_TEXT = ((16, TOP + 206, 688, 54), TOP + 280) if portrait else ((768, TOP + 142, 348, 54), TOP + 212)
+    # reading a QR code: place of the picture, of the texts and buttons
+    SCAN_X, SCAN_Y = ((W - scanner.W) // 2, TOP + 84) if portrait else (32, TOP + 46)
+    SCAN_TX, SCAN_TY = (24, SCAN_Y + scanner.H + 32) if portrait else (SCAN_X + scanner.W + 40, TOP + 132)
+    SCAN_BACK = BACK if portrait else (SCAN_TX, TOP + 46, 120, 54)
+    SCAN_ADD, SCAN_AGAIN = (SCAN_TX, SCAN_TY + 248, 240, 66), (SCAN_TX + 256, SCAN_TY + 248, 240, 66)
+    # showing a QR code
+    QR_X, QR_Y = ((W - QR_SIZE) // 2, TOP + 72) if portrait else (32, TOP + 8)
+    SHARE_X = 40 if portrait else QR_X + QR_SIZE + 40
+    SHARE_BACK = BACK if portrait else (SHARE_X, TOP + 14, 120, 54)
+    SHARE_Y, SHARE_KEY = (QR_Y + QR_SIZE + 22, 8 + 8) if portrait else (TOP + 100, 8)       # texts; bytes of the key per line
+    # contacts
+    if portrait:
+        FILTER_BOXES = [three[i % 3][:1] + (TOP + 8 + i // 3 * 62,) + three[i % 3][1:] + (54,) for i in range(6)]
+        C_SEARCH = FILTER_BOXES.pop()
+        C_Y, C_ROW, CT_X, CT_W, CT_TOAST = TOP + 134, 88, 220, 484, TOP + 340
+        ACTIONS = [(x, TOP + 400, w, 72) for x, w in three]
+        NODE_BOXES = [(three[i % 3][0], NAV_Y - 170 + i // 3 * 84, 224, 72) for i in range(6)]
+    else:
+        FILTER_BOXES = [(16 + i * 178, TOP + 8, 170, 54) for i in range(5)]
+        C_SEARCH = (912, TOP + 8, 200, 54)
+        C_Y, C_ROW, CT_X, CT_W, CT_TOAST = TOP + 72, 72, 300, 740, 490
+        ACTIONS = [(16, 540, 300, 72), (332, 540, 300, 72), (648, 540, 300, 72)]
+        NODE_BOXES = [(16 + i * 209, 540, 200, 72) for i in range(6)]
+    # managing a repeater
+    R_TABS = (("status", "Status", (SIDE_X - 148, TOP + 6, 136, 54)), ("console", "Console", (SIDE_X, TOP + 6, SIDE_W, 54)))
+    R_TITLE = 250 if portrait else 640
+    # The map starts at (0, TOP); below it one line of text, upright two
+    M_W, M_H = (W, NAV_Y - TOP - 150) if portrait else (SIDE_X - 12, NAV_Y - TOP - 44)
+    M_BTN = [(16 + i * 139, NAV_Y - 74, 132, 66) if portrait else (SIDE_X, TOP + 8 + i * 112, SIDE_W, 96) for i in range(5)]
+    # nothing of the old picture counts any more
+    DRAWN.clear()
+    _LAYOUT.clear()
+    del HITS[:]
+
+
+def _row(y):
+    """Upright: buttons Up and Down of a list in a row at y"""
+    return [(16, y, 104, 66), (128, y, 104, 66)]
 
 
 def _refresh(ms=0):
@@ -141,6 +223,16 @@ def _line(d, key, x, y, w, text, color=disp.FG, size="small", bg=disp.BLACK, rig
     put(d, fit(d, text, size, w - rw), x, y, color, size, bg)
 
 
+def _para(d, key, x, y, text, color=disp.FG):
+    """A sentence over the whole width: one line, upright up to two."""
+    if not PORTRAIT:
+        _line(d, key, x, y, W - 2 * x, text, color)
+    elif _new(key, (text, color)):
+        lines = wrap(d, text, "small", W - 2 * x)
+        for i in range(2):
+            _line(d, (key, i), x, y + i * 36, W - 2 * x, " ".join(lines[1:]) if i else lines[0], color)
+
+
 def _when(ts, cfg):
     """14:05 today, otherwise 24.12."""
     g = cfg.get("general") or {}
@@ -176,8 +268,9 @@ def draw(d, name, cfg, full=True):
     view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view())
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
+        h = (NAV_Y - TOP) // 4
         for i in range(4):
-            d.clear_rect(0, TOP + i * 143, W, 143)
+            d.clear_rect(0, TOP + i * h, W, h)
             yield
     DRAWN["view"] = view
     KB.layout = app._chat(cfg).get("layout", "de")
@@ -207,13 +300,9 @@ def touch(name, x, y, cfg):
 
 
 # ---------------------------------------------------------------------
-# Clock page, right side: node (tap: page Node) and latest messages (tap: conversation)
+# Clock page, right side (upright: below the time): node (tap: page Node) and latest messages (tap: conversation)
 # ---------------------------------------------------------------------
-CC_X, CC_W = 648, 608
-CC_NODE = (CC_X, TOP + 16, CC_W, 204)
-CC_MSG = (CC_X, TOP + 236, CC_W, 320)
 CC_ROWS, CC_ROW_H = 3, 86
-CC_ROW_Y = CC_MSG[1] + 54
 CC_CHATS = []                               # chats of the rows on the screen
 _CC = {"key": None, "node": None, "msgs": ()}
 AMBER, RED = 0xF5B942, 0xFF5555
@@ -349,9 +438,7 @@ def touch_clock(x, y):
 # ---------------------------------------------------------------------
 # List of chats
 # ---------------------------------------------------------------------
-ROW_H, ROWS = 80, 7
-SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 116, SIDE_W, 96), (SIDE_X, NAV_Y - 74, SIDE_W, 66)]
-ADD = (SIDE_X, NAV_Y - 152, SIDE_W, 66)
+ROW_H = 80
 SELECTED = 0x4A4030                         # row chosen with the arrow keys
 
 
@@ -369,17 +456,21 @@ def _pages(n, rows, key):
     return last
 
 
-def _side(d, page, last):
-    _button(d, "up", SIDE[0], "Up", off=page == 0)
-    _button(d, "down", SIDE[1], "Down", off=page >= last)
-    _line(d, "page", SIDE_X, TOP + 224, SIDE_W, "{} / {}".format(page + 1, last + 1), disp.FG_DIM)
+def _side(d, page, last, side, count=""):
+    """Buttons to page through a list, number of the page, number of entries"""
+    _button(d, "up", side[0], "Up", off=page == 0)
+    _button(d, "down", side[1], "Down", off=page >= last)
+    x, y, w = (244, side[0][1] + (2 if count else 18), 148) if PORTRAIT else (SIDE_X, TOP + 224, SIDE_W)
+    _line(d, "page", x, y, w, "{} / {}".format(page + 1, last + 1), disp.FG_DIM)
+    if count:
+        _line(d, "count", x, y + 32, w, count, disp.FG_DIM)
 
 
 def _chats(d, cfg):
     M = app.M
     ids = M.chat_list()
     last = _pages(len(ids), ROWS, "page")
-    _side(d, S["page"], last)
+    _side(d, S["page"], last, SIDE)
     yield
     _button(d, "all", SIDE[2], "All read", off=not M.unread()[0])
     _button(d, "add", ADD, "+ Channel", off=not M.online)
@@ -423,7 +514,7 @@ def _chats(d, cfg):
 def _touch_chats(x, y):
     M = app.M
     ids = M.chat_list()
-    if x >= SIDE_X - 10:
+    if x >= LIST_END or y >= SIDE[2][1] - 4 and PORTRAIT:
         for i, step in ((0, -1), (1, 1)):
             if gfx.hit(SIDE[i], x, y, 6):
                 S["page"] += step
@@ -447,15 +538,10 @@ def _touch_chats(x, y):
 # ---------------------------------------------------------------------
 # Conversation
 # ---------------------------------------------------------------------
-KB_Y = NAV_Y - keyboard.HEIGHT              # 388
 HEAD_H = 24
 TEXT_H = 30
 GAP = 10
 BACK = (16, TOP + 6, 120, 54)
-QR_BTN = (SIDE_X - 148, TOP + 6, 136, 54)
-DEL_BTN = (SIDE_X - 296, TOP + 6, 136, 54)
-AREA_Y = TOP + 66
-TEXT_W = 840
 ROUND = 8                                   # corners of the messages; the buttons have 14
 
 
@@ -489,7 +575,7 @@ def _status(m):
         elif n and not (m["status"] == "delivered" and m["note"][:5] != "flood"):       # there the route already says it
             s += ", {} repeater{}".format(n, "" if n == 1 else "s")
         if m["status"] in ("unconfirmed", "failed"):
-            s += " - tap to send again"
+            s += " - tap to resend" if PORTRAIT else " - tap to send again"
         return s
     out = _route(m["hops"]) if m["hops"] is not None else ""
     if m["snr"] is not None:
@@ -510,6 +596,7 @@ def _rows(d, msgs, dm, cfg, need):
             yield
         left, right = shown(sender) + "   " + _when(m["ts"], cfg), _status(m)
         left = fit(d, left, "tiny", TEXT_W // 2)
+        right = fit(d, right, "tiny", MSG_R - 88 - width(d, left, "tiny"))
         w = max([width(d, ln) for ln in lines] + [width(d, left, "tiny") + width(d, right, "tiny") + 40]) + 32
         col = disp.ALERT_RED if m["status"] == "failed" else disp.AMBER if m["status"] == "unconfirmed" or m["mention"] else disp.FG_DIM
         for i, ln in enumerate(reversed(lines)):
@@ -546,16 +633,16 @@ def _conversation(d, cfg):
         off = gone or not M.online
         _button(d, "del", DEL_BTN, "Really?" if ask else "Delete", active=ask, color=None if off else disp.ALERT_RED, off=off)
         t = _toast()
-        info = "Key and messages will be gone" if ask else fit(d, t[0], "small", 420) if t else "Channel"
-    _line(d, "title", 160, TOP + 20, SIDE_X - (190 if dm else 486), shown(M.chat_name(cid)), disp.ACCENT,
+        info = "Key and messages will be gone" if ask else fit(d, t[0], "small", TITLE_W - 124 if PORTRAIT else 420) if t else "Channel"
+    _line(d, "title", 160, TOP + 20, TITLE_W if dm or PORTRAIT else TITLE_W - 296, shown(M.chat_name(cid)), disp.ACCENT,
           right=info if M.online else shown("not connected"))
     yield
     # messages
     area = _area_h()
     yield from _rows(d, msgs, dm, cfg, S["scroll"] + area + 200)
     S["scroll"] = max(0, min(S["scroll"], S["total"] - area))
-    _button(d, "older", (SIDE_X, TOP + 6, SIDE_W, 54), "Older", off=S["scroll"] >= S["total"] - area)
-    _button(d, "newer", (SIDE_X, TOP + 66, SIDE_W, 54), "Newer", off=S["scroll"] == 0)
+    _button(d, "older", OLDER, "Older", off=S["scroll"] >= S["total"] - area)
+    _button(d, "newer", NEWER, "Newer", off=S["scroll"] == 0)
     yield
     y = AREA_Y + min(area, S["total"]) + S["scroll"]
     view = []
@@ -575,7 +662,7 @@ def _conversation(d, cfg):
         DRAWN["grid"] = None
         h = area
         while h > 0:
-            d.clear_rect(0, AREA_Y + area - h, SIDE_X - 8, min(h, 150))
+            d.clear_rect(0, AREA_Y + area - h, AREA_W, min(h, 150))
             h -= 150
             yield
         DRAWN["grid"] = (grid, area)
@@ -586,9 +673,9 @@ def _conversation(d, cfg):
         hh, kind, own, w, left, right, col, m = r
         if kind == "gap" or not _new(("msg", yy), r[1:7]):
             continue
-        x = SIDE_X - 24 - w if own else 16
+        x = MSG_R - w if own else 16
         bg = OWN if own else CARD
-        d.clear_rect(0, yy, SIDE_X - 8, hh)
+        d.clear_rect(0, yy, AREA_W, hh)
         if kind == "text":
             d.rect(x, yy, w, hh, bg, fill=True)
         else:                                           # round at the top or at the bottom of the message
@@ -615,8 +702,8 @@ def _input(d, cid):
     if S["ask"] is not None:
         if "extra" not in DRAWN:
             d.rect(16, y, SIDE_X - 28, BTN_H, disp.BLACK, fill=True)
-        _button(d, "field", (16, y, 640, BTN_H), "Send this message again?", off=True)
-        _button(d, "extra", (668, y, 448, BTN_H), "Send again", active=True)
+        _button(d, "field", (16, y, ASK_W, BTN_H), "Send this message again?", off=True)
+        _button(d, "extra", (ASK_W + 28, y, SIDE_X - ASK_W - 40, BTN_H), "Send again", active=True)
         yield
         _button(d, "send", (SIDE_X, y, SIDE_W, BTN_H), "Cancel")
         yield
@@ -674,7 +761,7 @@ def _touch_conversation(x, y):
         return "full" if key == "CLOSE" else True
     if iy - 6 <= y < iy + BTN_H + 6:
         if S["ask"] is not None:
-            if 660 <= x < SIDE_X - 6:
+            if ASK_W + 20 <= x < SIDE_X - 6:
                 _run(M.resend(cid, S["ask"]), page=False)
             S["ask"] = None
             DRAWN.pop("field", None)
@@ -699,13 +786,15 @@ def _touch_conversation(x, y):
         if _sure(("channel", cid)):
             _delete(cid, slot)
         return True
-    if x >= SIDE_X - 10:
-        step = _area_h() - 60
-        if y < TOP + 63:
-            S["scroll"] += step
-        elif y < TOP + 126:
-            S["scroll"] = max(0, S["scroll"] - step)
+    step = _area_h() - 60
+    if gfx.hit(OLDER, x, y, 3):
+        S["scroll"] += step
         return True
+    if gfx.hit(NEWER, x, y, 3):
+        S["scroll"] = max(0, S["scroll"] - step)
+        return True
+    if x >= AREA_W:
+        return False
     for yy, h, m in HITS:
         if yy <= y < yy + h:
             if m["own"]:
@@ -741,11 +830,6 @@ def _delete(cid, slot):
 # ---------------------------------------------------------------------
 # New channel
 # ---------------------------------------------------------------------
-N_FIELD = (16, TOP + 72, SIDE_X - 28, BTN_H)
-N_KINDS = ((16, TOP + 142, 360, 54), (392, TOP + 142, 360, 54))
-N_SCAN = (768, TOP + 142, 348, 54)
-N_CREATE = (SIDE_X, TOP + 72, SIDE_W, BTN_H)
-
 
 def start_new():
     S["new"] = {"name": "", "private": True, "busy": False}
@@ -773,7 +857,7 @@ def _new_channel(d):
     name = _new_name()
     ready = bool(name) and len(name.encode()) <= 31 and not n["busy"] and app.M.online
     _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, 900, "New channel", disp.ACCENT)
+    _line(d, "title", 160, TOP + 20, W - 380 if not PORTRAIT else 540, "New channel", disp.ACCENT)
     yield
     x, y, w, h = N_FIELD
     if _new("n_field", n["name"]):
@@ -802,8 +886,8 @@ def _new_channel(d):
         b = "Please wait ..."
     elif t:
         b = t[0]
-    _line(d, "n_a", 24, TOP + 212, W - 48, a, disp.FG_DIM)
-    _line(d, "n_b", 24, TOP + 250, W - 48, shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM)
+    _para(d, "n_a", 24, N_TEXT, a, disp.FG_DIM)
+    _para(d, "n_b", 24, N_TEXT + (84 if PORTRAIT else 38), shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM)
     yield
     yield from KB.draw(d, KB_Y, DRAWN)
     if KB.pressed is not None:
@@ -865,10 +949,6 @@ def _touch_new(x, y):
 # ---------------------------------------------------------------------
 # Add a channel or a contact: read the QR code with the camera
 # ---------------------------------------------------------------------
-SCAN_X, SCAN_Y = 32, TOP + 46
-SCAN_TX = SCAN_X + scanner.W + 40
-SCAN_ADD, SCAN_AGAIN = (SCAN_TX, TOP + 380, 240, 66), (SCAN_TX + 256, TOP + 380, 240, 66)
-
 
 def start_scan(what="channel"):
     s = S["scan"] = {"what": what, "state": "run", "kind": 0, "name": "", "key": b"", "text": ""}
@@ -896,7 +976,7 @@ def start_scan(what="channel"):
         return True
 
     async def job():
-        why = await scanner.scan(M5.Lcd, SCAN_X, SCAN_Y, alive, visible, found)
+        why = await scanner.scan(M5.Lcd, lambda: (SCAN_X, SCAN_Y), alive, visible, found)
         if s["state"] == "run":
             s.update(state="end", text=why)
         _refresh()
@@ -905,14 +985,14 @@ def start_scan(what="channel"):
 
 def _scan(d):
     s, M = S["scan"], app.M
-    _button(d, "back", (SCAN_TX, TOP + 46, 120, 54), "Back")
+    _button(d, "back", SCAN_BACK, "Back")
     run, found = s["state"] == "run", s["state"] in ("found", "busy")
     if _new("scan_dark", run):
         d.rect(SCAN_X, SCAN_Y, scanner.W, scanner.H, CARD, fill=True)
     DRAWN["scan_box"] = 1                           # from now on the camera may draw there
     yield
     w = W - SCAN_TX - 24
-    _line(d, "title", SCAN_TX, TOP + 132, w, ("Channel found" if s["what"] == "channel" else P.TYPES[s["kind"]] + " found") if found else "Scan a QR code", disp.ACCENT)
+    _line(d, "title", SCAN_TX, SCAN_TY, w, ("Channel found" if s["what"] == "channel" else P.TYPES[s["kind"]] + " found") if found else "Scan a QR code", disp.ACCENT)
     if found:
         key = s["key"]
         a, b = shown(s["name"]), "Key " + P.hexs(key)[:8] + " ..."
@@ -921,9 +1001,9 @@ def _scan(d):
         a, b = ("Hold the code of the {} in front of the".format(s["what"]), "camera, completely in the picture.") if run else ("The camera is off.", "")
         note = s["text"]
     t = _toast()
-    _line(d, "s_a", SCAN_TX, TOP + 188, w, a)
-    _line(d, "s_b", SCAN_TX, TOP + 226, w, b, disp.FG_DIM if found else disp.FG)
-    _line(d, "s_note", SCAN_TX, TOP + 290, w, t[0] if t else shown(note), disp.AMBER)
+    _line(d, "s_a", SCAN_TX, SCAN_TY + 56, w, a)
+    _line(d, "s_b", SCAN_TX, SCAN_TY + 94, w, b, disp.FG_DIM if found else disp.FG)
+    _line(d, "s_note", SCAN_TX, SCAN_TY + 158, w, t[0] if t else shown(note), disp.AMBER)
     yield
     if found:
         off = s["state"] == "busy" or not M.online
@@ -982,7 +1062,7 @@ def _key_scan(k):
 
 def _touch_scan(x, y):
     s = S["scan"]
-    if gfx.hit((SCAN_TX, TOP + 46, 120, 54), x, y, 8):
+    if gfx.hit(SCAN_BACK, x, y, 8):
         return _key_scan("ESC")
     if gfx.hit(SCAN_ADD, x, y, 6) and s["state"] == "found":
         _join()
@@ -996,7 +1076,7 @@ def _touch_scan(x, y):
 # ---------------------------------------------------------------------
 # QR code of a channel or of the own contact
 # ---------------------------------------------------------------------
-QR_X, QR_Y, QR_SIZE = 32, TOP + 8, 556
+QR_SIZE = 556
 _QR = {"link": None, "rows": None}
 
 
@@ -1031,14 +1111,14 @@ def _share(d):
                     d.target.fillRect(x0 + a * c, y0 + i * c, (b - a) * c, c, 0)
                 a = b + 1
             yield
-    x = QR_X + QR_SIZE + 40
+    x, y = SHARE_X, SHARE_Y
     w = W - x - 24
     _button(d, "back", SHARE_BACK, "Back")
     if me:
         name = shown(M.info["name"]) if link else shown("not connected to the node")
     else:
         name = shown(M.chat_name(cid)) if link else "The channel does not exist any more"
-    _line(d, "title", x, TOP + 100, w, name, disp.ACCENT)
+    _line(d, "title", x, y, w, name, disp.ACCENT)
     yield
     if me:
         key = P.unhex(M.info["key"]) if link else b""
@@ -1053,15 +1133,13 @@ def _share(d):
     else:
         lines += ("The code contains the key: everybody", "who has it can read and write.")
     for i, t in enumerate(lines if link else ()):
-        _line(d, ("st", i), x, TOP + 156 + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM)
+        _line(d, ("st", i), x, y + (46 if PORTRAIT else 56) + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM)
         yield
     if link:
-        _line(d, "k0", x, TOP + 380, w, "Public key" if me else "Key", disp.FG_DIM)
-        for i in range(0, len(key), 8):
-            _line(d, ("k", i), x, TOP + 418 + i // 8 * 34, w, P.hexs(key[i:i + 8]))
-
-
-SHARE_BACK = (QR_X + QR_SIZE + 40, TOP + 14, 120, 54)
+        y += 250 if PORTRAIT else 280
+        _line(d, "k0", x, y, w, "Public key" if me else "Key", disp.FG_DIM)
+        for i in range(0, len(key), SHARE_KEY):
+            _line(d, ("k", i), x, y + 38 + i // SHARE_KEY * 34, w, P.hexs(key[i:i + SHARE_KEY]))
 
 
 def _touch_share(x, y):
@@ -1217,17 +1295,21 @@ def _key_contact(k):
 # Contacts
 # ---------------------------------------------------------------------
 FILTERS = (("All", None), ("Chats", P.CHAT), ("Repeaters", P.REPEATER), ("Rooms", P.ROOM), ("Sensors", P.SENSOR))
-C_Y = TOP + 72
-C_ROW = 72
-C_ADD, C_ME = (SIDE_X, NAV_Y - 152, SIDE_W, 66), (SIDE_X, NAV_Y - 74, SIDE_W, 66)
 
 
 def _c_rows():
+    if PORTRAIT:
+        return (_c_side()[0][1] - 6 - C_Y) // C_ROW
     return ((KB_Y - 4 if S["searching"] else NAV_Y - 2) - C_Y) // C_ROW
 
 
+def _c_side():
+    """Buttons Up and Down; upright they are above the keyboard while searching"""
+    return _row(KB_Y - 74) if PORTRAIT and S["searching"] else SIDE
+
+
 def _filters():
-    return [(16 + i * 178, TOP + 8, 170, 54) for i in range(len(FILTERS))]
+    return FILTER_BOXES
 
 
 def _found():
@@ -1240,12 +1322,11 @@ def _contacts(d, cfg):
         _button(d, ("filter", i), box, FILTERS[i][0], active=i == S["c_type"])
         yield
     label = shown(S["query"]) if S["query"] else "Search"
-    _button(d, "search", (912, TOP + 8, 200, 54), fit(d, label, "small", 180), active=S["searching"] or bool(S["query"]))
+    _button(d, "search", C_SEARCH, fit(d, label, "small", 180), active=S["searching"] or bool(S["query"]))
     found = _found()
     rows = _c_rows()
     last = _pages(len(found), rows, "c_page")
-    _side(d, S["c_page"], last)
-    _line(d, "count", SIDE_X, TOP + 256, SIDE_W, "{}".format(len(found)), disp.FG_DIM)
+    _side(d, S["c_page"], last, _c_side(), str(len(found)))
     if not S["searching"]:
         _button(d, "c_add", C_ADD, "+ Contact", off=not M.online or scanner.camera is None)
         _button(d, "c_me", C_ME, "My QR", off=not M.info.get("key"))
@@ -1269,11 +1350,13 @@ def _contacts(d, cfg):
             continue
         d.rect(16, y, LIST_W, C_ROW - 6, bg, fill=True)
         yield
-        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 560), 40, y + 19, disp.FG, "small", bg)
-        put(d, P.TYPES.get(c["type"], "?"), 640, y + 19, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", bg)
+        dy = 9 if PORTRAIT else 19                      # upright: two lines
+        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 560), 40, y + dy, disp.FG, "small", bg)
+        x, dy = (40, 45) if PORTRAIT else (640, dy)
+        put(d, P.TYPES.get(c["type"], "?"), x, y + dy, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", bg)
         yield
-        put(d, sig[3], 790, y + 19, disp.FG_DIM, "small", bg)
-        draw_right(d, sig[4], 16 + LIST_W - 20, y + 19, disp.FG_DIM, "small", bg)
+        put(d, sig[3], x + 150, y + dy, disp.FG_DIM, "small", bg)
+        draw_right(d, sig[4], 16 + LIST_W - 20, y + dy, disp.FG_DIM, "small", bg)
         yield
     if S["searching"]:
         yield from KB.draw(d, KB_Y, DRAWN)
@@ -1298,19 +1381,22 @@ def _touch_contacts(x, y):
         if gfx.hit(box, x, y, 4):
             S.update(c_type=i, c_page=0)
             return True
-    if gfx.hit((912, TOP + 8, 200, 54), x, y, 4):
+    if gfx.hit(C_SEARCH, x, y, 4):
         if S["query"] and not S["searching"]:           # second tap: search off
             S.update(query="", c_page=0)
             return True
         S.update(searching=True, c_page=0)
         KB.reset("Done", shift=False)
         return "full"
-    if x >= SIDE_X - 10:
+    side = _c_side()
+    if x >= LIST_END or y >= side[0][1] - 4 and PORTRAIT:
         for i, step in ((0, -1), (1, 1)):
-            if gfx.hit(SIDE[i], x, y, 6):
+            if gfx.hit(side[i], x, y, 6):
                 S["c_page"] += step
                 _pages(len(_found()), _c_rows(), "c_page")
                 return True
+        if S["searching"]:
+            return False
         if gfx.hit(C_ADD, x, y, 4) and app.M.online and scanner.camera:
             start_scan("contact")
             return "full"
@@ -1326,8 +1412,6 @@ def _touch_contacts(x, y):
         return "full"
     return False
 
-
-ACTIONS = [(16, 540, 300, 72), (332, 540, 300, 72), (648, 540, 300, 72)]
 
 
 def _sure(what):
@@ -1356,8 +1440,8 @@ def _contact(d, cfg):
         rows = (("Type", P.TYPES.get(c["type"], "?")), ("Route", _route(c["hops"])),
                 ("Last advert", _age(c["seen"]) + (" ago" if c["seen"] and _age(c["seen"]) != "now" else "")), ("Public key", c["key"][:32]), ("", c["key"][32:]))
         for i, (k, v) in enumerate(rows):
-            _line(d, ("kv", i), 40, TOP + 100 + i * 44, 1000, k, disp.FG_DIM)
-            _line(d, ("v", i), 300, TOP + 100 + i * 44, 740, v)
+            _line(d, ("kv", i), 40, TOP + 100 + i * 44, CT_X - 40 if PORTRAIT else 1000, k, disp.FG_DIM)
+            _line(d, ("v", i), CT_X, TOP + 100 + i * 44, CT_W, v)
             yield
         can = c["type"] not in (P.REPEATER, P.SENSOR)
         if c["type"] == P.REPEATER:
@@ -1368,7 +1452,7 @@ def _contact(d, cfg):
         _button(d, "a2", ACTIONS[2], "Really delete?" if _asks("contact") else "Delete", color=disp.ALERT_RED)
         yield
     t = _toast()
-    _line(d, "toast", 40, 490, 1000, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    _line(d, "toast", 40, CT_TOAST, W - 80 if PORTRAIT else 1000, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
 
 
 def _touch_contact(x, y):
@@ -1403,7 +1487,7 @@ NODE_BUTTONS = (("advert", "Advert near"), ("flood", "Advert all"), ("trace", "T
 
 
 def _node_boxes():
-    return [(16 + i * 209, 540, 200, 72) for i in range(len(NODE_BUTTONS))]
+    return NODE_BOXES
 
 
 def _node(d, cfg):
@@ -1420,19 +1504,20 @@ def _node(d, cfg):
              ("Unread", str(M.unread()[0])), ("Saving", shown(M.store.error) or "ok"))
     col = {"online": disp.UP, "lost": disp.ALERT_RED, "displaced": disp.ALERT_RED}.get(M.state, disp.AMBER)
     for k in range(7):
-        y = TOP + 20 + k * 40
-        for side, x, (label, value) in ((0, 40, left[k]), (1, 680, right[k])):
+        for side, (label, value) in ((0, left[k]), (1, right[k])):
+            x, y = (40, TOP + 20 + (k + 7 * side) * 40) if PORTRAIT else (40 + 640 * side, TOP + 20 + k * 40)
             _line(d, ("k", side, k), x, y, 150, label, disp.FG_DIM)
-            _line(d, ("v", side, k), x + 150, y, 420, value, col if (side, k) == (0, 0) else disp.FG)
+            _line(d, ("v", side, k), x + 150, y, 490 if PORTRAIT else 420, value, col if (side, k) == (0, 0) else disp.FG)
             yield
     t = _toast()
     lines = [(x[1], _when(x[0], cfg)) for x in M.notes[-2:]]
     if M.state in ("lost", "displaced"):
         lines = [(M.text, "")] + lines
+    y0 = TOP + (610 if PORTRAIT else 312)
     for k in range(2):
         s = lines[k] if k < len(lines) else ("", "")
-        _line(d, ("note", k), 40, TOP + 312 + k * 36, 1200, shown(s[0]), disp.FG_DIM, right=s[1])
-    _line(d, "toast", 40, TOP + 400, 1200, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+        _line(d, ("note", k), 40, y0 + k * 36, W - 80, shown(s[0]), disp.FG_DIM, right=s[1])
+    _line(d, "toast", 40, y0 + 88, W - 80, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
     yield
     for k, box in enumerate(_node_boxes()):
         op, label = NODE_BUTTONS[k]
@@ -1464,7 +1549,6 @@ def _touch_node(x, y):
 # ---------------------------------------------------------------------
 # Managing a repeater by radio (repeater.py): login, status, console
 # ---------------------------------------------------------------------
-R_TABS = (("status", "Status", (SIDE_X - 148, TOP + 6, 136, 54)), ("console", "Console", (SIDE_X, TOP + 6, SIDE_W, 54)))
 R_BUTTONS = (("status", "Get status"), ("neighbors", "Neighbours"), ("advert", "Advert"), ("clock sync", "Set clock"), ("reboot", "Restart"),
              ("logout", "Log out"))
 R_LINE = 30
@@ -1516,7 +1600,7 @@ def _repeater(d, cfg):
     M, r = app.M, S["rep"]
     c = M.contacts.get(S["contact"])
     _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, 640, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
+    _line(d, "title", 160, TOP + 20, R_TITLE, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
     yield
     if c is None:
         return
@@ -1530,8 +1614,8 @@ def _repeater(d, cfg):
         yield
         for i, t in enumerate(("Password of the administrator, or of a guest who may only see the status. It is not stored.",
                                "Logged in here before? Then leave it empty, the repeater remembers this node.")):
-            _line(d, ("r_h", i), 24, TOP + 146 + i * 36, W - 48, t, disp.FG_DIM)
-        _line(d, "r_t", 24, TOP + 240, W - 48, text, color)
+            _para(d, ("r_h", i), 24, TOP + 146 + i * (84 if PORTRAIT else 36), t, disp.FG_DIM)
+        _para(d, "r_t", 24, TOP + (324 if PORTRAIT else 240), text, color)
         yield
         yield from _rep_keyboard(d)
         return
@@ -1542,12 +1626,12 @@ def _repeater(d, cfg):
     if r["tab"] == "status":
         rows = repeater.status_rows(s["status"]) if s["status"] else []
         for i in range(12):
-            x, y = 40 + i // 6 * 620, TOP + 84 + i % 6 * 44
+            x, y = (40, TOP + 84 + i * 44) if PORTRAIT else (40 + i // 6 * 620, TOP + 84 + i % 6 * 44)
             k, v = rows[i] if i < len(rows) else ("As of", _when(s["at"], cfg)) if rows else ("No status yet" if i == 0 else "", "")
             _line(d, ("r_k", i), x, y, 220, k, disp.FG_DIM)
             _line(d, ("r_v", i), x + 226, y, 384, v)
             yield
-        _line(d, "r_t", 40, 490, 1200, text, color)
+        _para(d, "r_t", 40, TOP + 640 if PORTRAIT else 490, text, color)
         for i, box in enumerate(_node_boxes()):
             op, label = R_BUTTONS[i]
             if op == "reboot" and _asks("rep reboot"):
@@ -1703,8 +1787,6 @@ def _key_repeater(k):
 # ---------------------------------------------------------------------
 # Map: own node and the contacts that have sent a position
 # ---------------------------------------------------------------------
-M_W, M_H = SIDE_X - 12, NAV_Y - TOP - 44        # the map starts at (0, TOP); below it one line of text
-M_BTN = [(SIDE_X, TOP + 8 + i * 112, SIDE_W, 96) for i in range(5)]
 M_COLORS = {P.CHAT: 0x2E7D32, P.REPEATER: 0xC62828, P.ROOM: 0x6A1B9A, P.SENSOR: 0x00838F, 0: 0x1565C0}
 M_MAX = 300                                     # markers, the latest heard first
 VIEW = {"z": None, "x": 0, "y": 0, "sel": None}
@@ -1801,7 +1883,12 @@ def _map(d):
         yield from _markers(d, pts)
         DRAWN["marks"] = marks
     yield
-    _line(d, "m_info", 16, NAV_Y - 36, M_W - 16, _map_info(), right=tiles.SOURCE.format(ntp_clock.local_time({})[0][0]))
+    source = tiles.SOURCE.format(ntp_clock.local_time({})[0][0])
+    if PORTRAIT:
+        _line(d, "m_info", 16, TOP + M_H + 6, W - 32, _map_info())
+        _line(d, "m_source", 16, TOP + M_H + 40, W - 32, "", right=source)
+    else:
+        _line(d, "m_info", 16, NAV_Y - 36, M_W - 16, _map_info(), right=source)
 
 
 def _markers(d, pts):
@@ -1910,3 +1997,6 @@ def _key_map(k):
         return _show_me()
     step = {"LEFT": (-300, 0), "RIGHT": (300, 0), "UP": (0, -200), "DOWN": (0, 200)}.get(k)
     return _move(*step) if step else False
+
+
+arrange(False)

@@ -36,8 +36,8 @@ def _search(frame, found):
     return False, took
 
 
-async def scan(lcd, x, y, alive, visible, found):
-    """Until found(text) returns True or alive() is False. The picture is only drawn while visible(). -> "" or the reason for the end"""
+async def scan(lcd, place, alive, visible, found):
+    """Until found(text) returns True or alive() is False. The picture is only drawn while visible(), at place() -> (x, y). -> "" or the reason for the end"""
     if camera is None:
         return "No camera"
     while _ON[0]:                                   # an earlier scan is just ending
@@ -57,6 +57,7 @@ async def scan(lcd, x, y, alive, visible, found):
             if hal.ticks_diff(now, start) > MAX_MS:
                 return "Switched off after 2 minutes"
             if visible():
+                x, y = place()                      # the Tab5 may have been turned
                 lcd.show(small, x, y, W, H)
             await hal.sleep_ms(5)
             if not alive():

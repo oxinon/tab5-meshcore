@@ -1,4 +1,4 @@
-"""Pictures of the display pages with the simulated node:  M5_PIL=1 python3 pc/screens_demo.py FOLDER"""
+"""Pictures of the display pages with the simulated node:  M5_PIL=1 python3 pc/screens_demo.py FOLDER [--upright]"""
 import asyncio
 import os
 import sys
@@ -29,7 +29,11 @@ async def main():
     fake_node.demo_messages(node)
     cfg = config_store.load_config()
     cfg["app"]["node"] = {"host": "127.0.0.1", "port": node.port}
+    upright = "--upright" in sys.argv
     d = disp.Display()
+    if upright:
+        d.turn(True)
+        screens.arrange(True)
     d.raise_errors = True
 
     def shot(label, page, full=True):

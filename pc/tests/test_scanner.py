@@ -137,7 +137,7 @@ def test_picture_keeps_running_between_slow_searches(monkeypatch):
     monkeypatch.setattr(scanner, "camera", Slow([None]))
     monkeypatch.setattr(scanner, "PAUSE_LARGE_MS", 300)
     end = time.monotonic() + 1.5
-    assert asyncio.run(scanner.scan(Lcd(), 0, 0, lambda: time.monotonic() < end, lambda: True, lambda t: False)) == ""
+    assert asyncio.run(scanner.scan(Lcd(), lambda: (0, 0), lambda: time.monotonic() < end, lambda: True, lambda t: False)) == ""
     assert 2 <= searched.count(Camera.FRAME_VGA) <= 4 and searched.count(Camera.FRAME_QVGA) >= 3
     assert len(shown) >= 3 * len(searched)
 

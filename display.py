@@ -1,5 +1,5 @@
 """
-Drawing layer for the display of the Tab5 (1280x720 landscape, M5.Lcd / M5GFX, UIFlow2).
+Drawing layer for the display of the Tab5 (1280x720 landscape or 720x1280 upright, M5.Lcd / M5GFX, UIFlow2).
 
 Methods: clear, clear_rect, rect, hline, vline, line, circle_fill, arc, round_rect, pixel,
   text, text_centered, text_right, text_middle, text_width, fit_size, line_height, show
@@ -269,6 +269,7 @@ class Display:
         # Rotation of the picture in steps of 90 degrees (M5GFX: every step +90 degrees clockwise).
         # "auto": hal.auto_rotation() -> Tab5: 3 = landscape.
         # Settings -> Display -> "Rotate picture" overrides this.
+        self.auto = rotation in (None, "auto")       # may follow the position of the device (posture.py)
         self.panel = None
         auto_rot = 1
         try:
@@ -283,14 +284,8 @@ class Display:
             rotation = int(rotation) % 4
         except (TypeError, ValueError):
             rotation = 3
-        Lcd.setRotation(rotation)
-        self.rotation = rotation * 90
         self.lcd = Lcd
-        self.WIDTH = Lcd.width()
-        self.HEIGHT = Lcd.height()
-        if self.HEIGHT > self.WIDTH:
-            print("Display: rotation {} gives portrait {}x{} - the screens are made for landscape, "
-                  "choose another rotation in the settings".format(rotation, self.WIDTH, self.HEIGHT))
+        self._rotate(rotation)
         # Resolve font objects only after M5.begin() (drawString crashes before)
         self._fonts = []
         for px, name in _FONT_NAMES:
@@ -310,6 +305,18 @@ class Display:
         self._scale = 1
         self._fcache = {}       # size -> (px, font); avoids a tuple per text
         self._lhcache = {}      # size -> line height (avoids floating point per call)
+
+    def _rotate(self, rotation):
+        self.lcd.setRotation(rotation)
+        self.rotation = rotation * 90
+        self.WIDTH = self.lcd.width()
+        self.HEIGHT = self.lcd.height()
+        self.portrait = self.HEIGHT > self.WIDTH
+
+    def turn(self, portrait):
+        """Upright or landscape. The page has to be drawn completely afterwards, after screens.arrange()."""
+        import hal
+        self._rotate(hal.ROTATION_PORTRAIT if portrait else hal.ROTATION_LANDSCAPE)
 
     # -- Ausgabe -------------------------------------------------------------
     def show(self):

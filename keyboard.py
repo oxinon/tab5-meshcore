@@ -1,4 +1,4 @@
-"""On-screen keyboard for the Tab5: four rows, German (QWERTZ) or US layout, a second level with digits and signs."""
+"""On-screen keyboard for the Tab5: four rows, for landscape and upright, German (QWERTZ) or US layout, a second level with digits and signs."""
 
 import display as disp
 import gfx
@@ -7,6 +7,16 @@ import mesh_text
 ROW_H = 62
 HEIGHT = 4 * ROW_H
 W = 1280
+_BOTTOM = {1280: (("SIGNS", 1.5), ("@", 1), ("-", 1), (" ", 4.2), ("?", 1), ("WORD", 1.6), ("CLOSE", 1.5), ("DONE", 2)),
+           720: (("SIGNS", 1.5), ("@", 1), ("-", 1), (" ", 2.3), ("?", 1), ("WORD", 2.3), ("CLOSE", 1.6), ("DONE", 2))}
+
+
+def arrange(portrait):
+    global W, ROW_H, HEIGHT
+    W, ROW_H = (720, 78) if portrait else (1280, 62)
+    HEIGHT = 4 * ROW_H
+
+
 LETTERS = {"de": ("qwertzuiopü", "asdfghjklöä", "yxcvbnmß,."), "us": ("qwertyuiop", "asdfghjkl'", "zxcvbnm?,.")}
 SIGNS = ("1234567890€", "!\"$%&/()=?°", "+*#'_:;<>[]")
 _UPPER = {"ä": "Ä", "ö": "Ö", "ü": "Ü", "ß": "ß", ",": ";", ".": ":", "'": "\"", "?": "!"}
@@ -32,7 +42,7 @@ class Keyboard:
         rows = SIGNS if self.signs else LETTERS.get(self.layout, LETTERS["de"])
         lines = [[(c, 1) for c in rows[0]], [(c, 1) for c in rows[1]],
                  ([] if self.signs else [("SHIFT", 1.4)]) + [(c, 1) for c in rows[2]] + [("DEL", 1.4)],
-                 [("SIGNS", 1.5), ("@", 1), ("-", 1), (" ", 4.2), ("?", 1), ("WORD", 1.6), ("CLOSE", 1.5), ("DONE", 2)]]
+                 _BOTTOM[W]]
         out = []
         for r, line in enumerate(lines):
             unit = (W - 16) / sum(k[1] for k in line)

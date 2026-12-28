@@ -2,7 +2,7 @@
 Hardware layer for the M5Stack Tab5 (ESP32-P4): everything that differs between the device and a PC.
 
 Tab5 (ESP32-P4 rev. v1.3, 16 MB flash, 32 MB PSRAM, 5 inch display 1280x720, touch GT911):
-  Display   landscape = M5.Lcd.setRotation(3), 1 = turned by 180 degrees.
+  Display   landscape = M5.Lcd.setRotation(3), 1 = turned by 180 degrees; upright 0 (posture.py).
   LAN       M5Stack LAN Module PoE (W5500) at the back on the M5-Bus: SPI MOSI G18 / MISO G19 / SCK G5,
             CS G52 (bus 10), RST G48 (bus 22), INT G51 (bus 26). Checked on the device:
             DHCP address after ~10 s.
@@ -50,6 +50,9 @@ LAN_INT_FALLBACK = 51
 LAN_SPI = {"id": 1, "sck": 5, "mosi": 18, "miso": 19}   # SPI of the M5-Bus (as module.mbus of the firmware)
 HAS_BUTTONS = False
 ROTATION_LANDSCAPE = 3
+ROTATION_PORTRAIT = 0       # the side that is on the right in landscape is at the top
+# Acceleration sensor BMI270 (M5.Imu): (axis, sign) that points to the right and to the top of the picture in landscape
+ACCEL_RIGHT, ACCEL_UP = (1, 1), (0, 1)        # measured on the device
 
 if hasattr(_time, "ticks_ms"):
     ticks_ms = _time.ticks_ms
@@ -107,6 +110,14 @@ def pause():
 def auto_rotation():
     """Rotation for M5.Lcd.setRotation: Tab5 landscape = 3 (panel 720x1280 portrait)."""
     return ROTATION_LANDSCAPE, "Tab5"
+
+
+def accel():
+    """-> (right, up, total) in g: what a resting device measures against gravity, seen in landscape."""
+    import M5
+    a = M5.Imu.getAccel()
+    return (a[ACCEL_RIGHT[0]] * ACCEL_RIGHT[1], a[ACCEL_UP[0]] * ACCEL_UP[1],
+            (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) ** 0.5)
 
 
 def reset():

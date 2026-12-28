@@ -1,5 +1,12 @@
 # Changes
 
+## 0.10.0 (2026-12-28)
+
+- The Tab5 can be used upright. The acceleration sensor tells how it is held, and the picture follows after about half a second. There are two positions:
+  landscape as before, and upright with the side at the top that is on the right in landscape. Lying flat the picture stays as it is.
+- Upright, the six buttons of the navigation are in two rows of three with the keyboard above them, lists use the whole width and show more entries.
+  An open conversation and a text that is being written stay when the Tab5 is turned.
+
 ## 0.9.0 (2026-12-28)
 
 - Own messages show how many repeaters have passed them on, on the display and in the browser. Counted for one minute are the repeaters the node hears

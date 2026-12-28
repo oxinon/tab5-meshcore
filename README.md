@@ -1,13 +1,13 @@
 # Tab5 MeshCore
 
-MeshCore messenger for the M5Stack Tab5 (1280×720, touch): channels and direct messages over a MeshCore node in the home
+MeshCore messenger for the M5Stack Tab5 (1280×720, touch, landscape or upright): channels and direct messages over a MeshCore node in the home
 network, with an on-screen keyboard. Operated on the display and through a web interface.
 
 | | |
 |---|---|
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
 | ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
-| ![Map](docs/map.png) | |
+| ![Map](docs/map.png) | ![Upright: clock page and conversation](docs/upright.png) |
 
 (Pictures from the simulated node, all names are made up.)
 
@@ -21,6 +21,7 @@ official one of MeshCore or M5Stack.
 - **Chats:** all channels of the node and direct messages, unread counter, mentions, history (last 100 messages per chat).
 - **Writing:** keyboard on the display (German or US layout, with ä ö ü ß) or in the browser. Direct messages show whether they were
   delivered, by which route and how fast, and how many repeaters in reach have passed it on; what was not confirmed can be sent again. Tap a channel message to answer its sender.
+- **Landscape or upright:** turn the Tab5, the picture follows. Upright, the side is at the top that is on the right in landscape.
 - **USB keyboard:** plug it into the USB-A socket and write, see below.
 - **Channels:** create a channel in the list of chats, private with a random key or open by its name. The QR code to join it with the MeshCore
   app is shown afterwards and at any time with the button "QR code" in the channel. It contains the key of the channel.
@@ -106,7 +107,7 @@ settings and colours from `config.json`, but never writes that file. Login, cert
 ```bash
 python3 pc/fake_node.py 5000                              # simulated node with some messages, answers
 python3 pc/run_pc.py --port 8112 --https-port 8452 --data /tmp/tab5-meshcore      # web interface; node address 127.0.0.1
-M5_PIL=1 python3 pc/screens_demo.py /tmp/screens          # pictures of all display pages
+M5_PIL=1 python3 pc/screens_demo.py /tmp/screens          # pictures of all display pages (--upright: held upright)
 ```
 
 Checks, all four must pass:

@@ -1,10 +1,10 @@
 """
-Pages of the Tab5 (1280x720 landscape): frame, system pages and distribution to the application.
+Pages of the Tab5 (1280x720 landscape or 720x1280 upright, see arrange()): frame, system pages and distribution to the application.
 
 Layout:
   0 .. TOP          status bar: name, page, note, LAN, battery, time (drawn again only on changes)
   TOP .. NAV_Y      content of the page
-  NAV_Y .. HEIGHT   navigation: one touch field per page
+  NAV_Y .. HEIGHT   navigation: one touch field per page (upright: two rows of three)
 
 Pages (active_screens):
   clock        clock with logo, start page
@@ -35,17 +35,39 @@ try:
 except Exception:  # pragma: no cover
     logo_mod = None
 
-W, H = 1280, 720
 TOP = 64                 # height of the status bar
-NAV_H = 84
-NAV_Y = H - NAV_H        # 636
-CONTENT_H = NAV_Y - TOP  # 572
 CLEAR_STRIPS = 4         # clear the content in 4 strips (~5 ms each instead of 25 ms in one go)
 # Position of the clock (also for the logo preview of the web interface, /api/logo)
 CLOCK = {"zone_y0": TOP, "time_px": 144, "time_y": 296, "date_px": 40, "date_y": 470}
 
 SYSTEM_TAIL = ("system",)
 TITLES = {"clock": "Clock", "system": "System"}
+
+
+def arrange(portrait):
+    """Sizes and places for landscape or upright, in all modules that draw. Afterwards draw everything again."""
+    _arrange(portrait)
+    app_screens.arrange(portrait)
+
+
+def turn(d, portrait):
+    """The Tab5 has been turned: empty screen in the new position. Then draw the page completely."""
+    d.turn(portrait)
+    arrange(portrait)
+    d.clear(disp.BLACK)
+
+
+def _arrange(portrait):
+    global PORTRAIT, W, H, NAV_H, NAV_Y, CONTENT_H, C2, CW, CLOCK_DY
+    PORTRAIT = bool(portrait)
+    W, H, NAV_H = (720, 1280, 156) if portrait else (1280, 720, 84)
+    NAV_Y = H - NAV_H                           # 636, upright 1124
+    CONTENT_H = NAV_Y - TOP                     # 572, upright 1060
+    SPLIT.update({"lx": 16, "lw": 688, "y0": TOP + 12, "y1": TOP + 492} if portrait else
+                 {"lx": 24, "lw": 600, "y0": TOP + 16, "y1": NAV_Y - 16})
+    C2, CW = (40, 640) if portrait else (680, 560)      # columns for kv(); upright one below the other
+    CLOCK_DY = 200 if portrait else 0
+    _BAR["key"] = None
 
 
 def active_screens():
@@ -162,10 +184,11 @@ def status_bar(d, cfg, name, force=False):
         return False
     _BAR["key"] = key
     d.clear_rect(0, 0, W, TOP - 2)
-    d.text(app_info.TITLE, 28, 14, disp.ACCENT, size="small", bg=disp.BLACK)
-    x = 28 + d.text_width(app_info.TITLE, "small") + 20
     site = general.get("name") or ""
-    d.text((site + "  /  " if site else "") + title(name), x, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+    where = (site + "  /  " if site else "") + title(name)
+    if not PORTRAIT:
+        d.text(app_info.TITLE, 28, 14, disp.ACCENT, size="small", bg=disp.BLACK)
+        d.text(where, 28 + d.text_width(app_info.TITLE, "small") + 20, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
     # right: time, then from the right battery with percent, WiFi, LAN
     xr = W - 28
     d.text_right(clock, xr, 12, disp.FG, size="small", bg=disp.BLACK)
@@ -195,7 +218,9 @@ def status_bar(d, cfg, name, force=False):
             parts.append("{} warning{}".format(w, "s" if w != 1 else ""))
         xr = gfx.chip(d, xr, 10, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER) - 12
     if note:
-        gfx.chip(d, xr, 10, note, disp.ACCENT)
+        xr = gfx.chip(d, xr, 10, note, disp.ACCENT) - 12
+    if PORTRAIT:                               # less room: only the page, as long as the symbols allow
+        d.text(_fit(d, where, "small", xr - 24), 24, 14, disp.ACCENT, size="small", bg=disp.BLACK)
     d.hline(0, TOP - 1, W, disp.ACCENT_DIM)
     return True
 
@@ -205,9 +230,9 @@ def status_bar(d, cfg, name, force=False):
 # ---------------------------------------------------------------------
 def _tabs():
     names = active_screens()
-    n = len(names)
+    n = (len(names) + 1) // 2 if PORTRAIT else len(names)       # in one row
     tw = (W - 16) // n
-    return [(nm, (8 + i * tw + 4, NAV_Y + 10, tw - 8, NAV_H - 18)) for i, nm in enumerate(names)]
+    return [(nm, (8 + i % n * tw + 4, NAV_Y + 10 + i // n * 74, tw - 8, 66)) for i, nm in enumerate(names)]
 
 
 def nav_bar(d, active):
@@ -269,8 +294,7 @@ BASE72 = 43               # baseline of the font "DejaVu72" below its upper edge
                           # Montserrat 48 (font table of UIFlow2, line_height 52 - base_line 9); digits stand on it
 SEC_DY = 62               # seconds (72 px) this far below the upper edge of the large time
 LEFT_BG = disp.BLACK      # left tile (logo + clock): background of the colour scheme
-SPLIT = {"lx": 24, "lw": 600, "y0": TOP + 16, "y1": NAV_Y - 16,
-         "logo_h": 150}
+SPLIT = {"logo_h": 150}   # and the place of the left (upright: upper) tile, see arrange()
 _TIME = {"hm": None, "sec": None}       # drawn last: only what has changed is drawn again (144 px digits ~15 ms each)
 
 
@@ -363,9 +387,12 @@ def _clock_full(d, cfg, full):
         # info_cached(): logo.info() (os.stat + open) is expensive -- read again only on changes
         inf = logo_mod.info_cached()
         if inf:
+            k = min(1.0, (W - 40) / inf["w"])
             x, y = logo_mod.position(inf, W)
+            if k < 1:
+                x = 20
             yield from logo_mod.blend_steps(inf, disp.themed(disp.BLACK))
-            logo_mod.draw(d.target, x, y, clk.get("logo_mode", "auto"), inf, bg=disp.themed(disp.BLACK))
+            logo_mod.draw(d.target, x, y + CLOCK_DY, clk.get("logo_mode", "auto"), inf, bg=disp.themed(disp.BLACK), scale=k)
         yield
     lt, dst = ntp_clock.local_time(cfg)
     year, month, mday, hour, minute, second, weekday = lt[:7]
@@ -378,19 +405,20 @@ def _clock_full(d, cfg, full):
         ts = "{:02d}:{:02d}:{:02d}".format(hh, minute, second)
     else:
         ts = "{:02d}:{:02d}".format(hh, minute)
-    _draw_tabular(d, ts, cx, CLOCK["time_y"], disp.FG, CLOCK["time_px"])
+    time_y, date_y = CLOCK["time_y"] + CLOCK_DY, CLOCK["date_y"] + CLOCK_DY
+    _draw_tabular(d, ts, cx, time_y, disp.FG, CLOCK["time_px"])
     if ampm:
-        d.text(ampm, W - 200, CLOCK["time_y"] + 20, disp.FG_DIM, size="medium", bg=disp.BLACK)
+        d.text(ampm, W - (90 if PORTRAIT else 200), time_y + (-50 if PORTRAIT else 20), disp.FG_DIM, size="medium", bg=disp.BLACK)
     yield
     ds = "{}, {:02d}.{:02d}.{:04d}".format(WEEKDAYS[weekday % 7], mday, month, year)
     if full or (hour, minute, second) < (0, 0, 2):
-        d.clear_rect(0, CLOCK["date_y"], W, 110)
-        d.text_centered(ds, cx, CLOCK["date_y"], disp.FG_DIM, size="medium", bg=disp.BLACK)
+        d.clear_rect(0, date_y, W, 110)
+        d.text_centered(ds, cx, date_y, disp.FG_DIM, size="medium", bg=disp.BLACK)
         if not ntp_clock.is_synced():
-            d.text_centered("Time not set - open the web UI or use NTP", cx, CLOCK["date_y"] + 64,
+            d.text_centered("Time not set - open the web UI or use NTP", cx, date_y + 64,
                             disp.ALERT_RED, size="small", bg=disp.BLACK)
         elif dst:
-            d.text_centered("Daylight Saving Time", cx, CLOCK["date_y"] + 64, disp.ACCENT, size="small",
+            d.text_centered("Daylight Saving Time", cx, date_y + 64, disp.ACCENT, size="small",
                             bg=disp.BLACK)
 
 
@@ -405,7 +433,7 @@ def _scheme():
         return "http"
 
 
-C1, C2, CW = 40, 680, 560     # two columns for kv()
+C1 = 40                       # left column for kv(), the other one in arrange()
 
 
 # ---------------------------------------------------------------------
@@ -452,6 +480,8 @@ def _system(d, cfg, full):
            disp.UP if ntp_clock.ntp_ok() else (disp.FG if ntp_clock.is_synced() else disp.ALERT_RED))
     gfx.kv(d, C1, y + 8 * L, "NTP server", ntp_clock.server(cfg), CW)
     yield
+    if PORTRAIT:
+        y += 9 * L + 16
     gfx.kv(d, C2, y, "Firmware", hal.firmware_name().replace(" with ESP32P4", ""), CW)
     gfx.kv(d, C2, y + L, "Host name", hal.hostname(), CW)
     gfx.kv(d, C2, y + 2 * L, "Network sockets", "56 (own firmware)" if hal.IS_BMS_FW else "10 (UIFlow2)", CW,
@@ -483,7 +513,7 @@ def _system(d, cfg, full):
         yy = y + 9 * L + 4
         d.hline(32, yy, W - 64, disp.FG_FAINT)
         d.text("Web UI", C1, yy + 22, disp.FG_DIM, size="small", bg=disp.BLACK)
-        d.text_middle(url, W // 2, yy + 34, disp.ACCENT, size="medium")
+        d.text_middle(url, W // 2, yy + (84 if PORTRAIT else 34), disp.ACCENT, size=d.fit_size(url, "medium", W - 60))
 
 
 # ---------------------------------------------------------------------
@@ -561,3 +591,6 @@ def touch(name, x, y, cfg):
     except Exception as e:
         print("touch", name, repr(e))
         return False
+
+
+_arrange(False)               # app_screens does it for itself

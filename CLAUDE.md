@@ -9,6 +9,8 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
   messages, actions (return `(ok, text)`). `repeater.py`: repeaters by radio (login, status, console), one request at a time.
   `mesh_store.py`: messages in memory and in `messages.jsonl`. `mesh_text.py`: decoding, umlauts, wrapping.
 - `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `map`, `node`. `keyboard.py`: on-screen keyboard.
+- `posture.py`: landscape or upright, from the acceleration sensor (`hal.accel`). `screens.turn` then sets all places on the screen in
+  `screens._arrange`, `app_screens.arrange` and `keyboard.arrange`. No fixed coordinates in the pages: every new place goes there, for both positions.
 - `usb_port.py`: who uses the USB-A socket, the node (`mesh_link.UsbLink`) or the keyboard. Only one of them at a time.
 - `usb_keyboard.py`: keys of a USB keyboard (module `usbhost` of the firmware) into `KEYS`, handled by `screens.key` / `app_screens.key`.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).
@@ -29,7 +31,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 - Texts from the mesh are foreign input: `mesh_text.clean`, in the browser `esc()` and `data-noi18n`.
 - `/api/data` is readable without login: no messages, names or addresses there. Channel keys only on request (admin).
 - New settings go into `DEFAULT_CONFIG` first, with range checks.
-- After every change the four checks in `README.md`, look at the pictures. Version in `app_info.py`, changes in `CHANGES.md`.
+- After every change the four checks in `README.md`, look at the pictures (also with `--upright`). Version in `app_info.py`, changes in `CHANGES.md`.
 
 ## Node and device
 
