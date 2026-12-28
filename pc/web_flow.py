@@ -205,9 +205,17 @@ async def flow(c, g, node, dialogs):
         assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
         await shot("m" + (p[1:] or "chat"))
     await g.set_viewport_size({"width": 1300, "height": 950})
-    # display lock
+    # brightness and volume, display lock
     await g.goto(B + "/system")
+    await g.wait_for_function("document.querySelector('#v_brightness_val').textContent === '50 %'")
+    await g.locator("#v_volume").focus()
+    await g.press("#v_volume", "Home")
+    await g.wait_for_function("/Gespeichert/.test(document.querySelector('#v_msg').textContent)")
+    assert await g.inner_text("#v_volume_val") == "0 %"
+    assert (await (await c.request.get(B + "/api/levels")).json())["volume"] == 0
     await g.wait_for_function("document.querySelector('#k_min').value === '5'")
+    await g.locator("#v_msg").scroll_into_view_if_needed()
+    await shot("levels")
     save, msg = "button[onclick='saveLock()']", "document.querySelector('#k_msg').textContent"
     await g.check("#k_on")
     await g.fill("#k_pin", "2468")

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.13.0 (2026-12-28)
+
+- Browser, page System, "Brightness & volume": sliders for the brightness of the display, its brightness while locked and the volume of the sounds.
+- The locked display gets darker 10 seconds after the last touch, or switches off (0 %). A touch makes it bright again.
+
 ## 0.12.0 (2026-12-28)
 
 - Display lock: every page except the clock asks for a PIN (4 to 8 digits). Set up in the browser, page System, "Display lock": PIN, minutes without a touch

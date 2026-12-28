@@ -5,6 +5,11 @@
   for (const k in A) P[k] = Object.assign(P[k] || {}, A[k]);
 })(window.I18N_PACK = window.I18N_PACK || {comma: true, T: {}, H: {}, S: {}}, {
 T: {
+"Brightness & volume": "Helligkeit & Lautstärke",
+"Brightness of the display:": "Helligkeit des Displays:",
+"Brightness while locked:": "Helligkeit bei Sperre:",
+"Volume:": "Lautstärke:",
+"Takes effect when you let go of the slider; the volume is played as a short tone. With the display lock switched on, the locked display gets darker 10 seconds after the last touch, at 0 % it switches off. A touch makes it bright again.": "Wirkt, sobald du den Regler loslässt; die Lautstärke hörst du als kurzen Ton. Bei eingeschalteter Display-Sperre wird das gesperrte Display 10 Sekunden nach der letzten Berührung dunkler, bei 0 % geht es aus. Eine Berührung macht es wieder hell.",
 "Display lock": "Display-Sperre",
 "Lock the display with a PIN (the clock screen stays visible)": "Display mit einer PIN sperren (die Uhr-Seite bleibt sichtbar)",
 "PIN (4 to 8 digits)": "PIN (4 bis 8 Ziffern)",
@@ -252,6 +257,7 @@ T: {
 },
 H: {},
 S: {
+"Brightness and volume must be between {0} and {1} %": "Helligkeit und Lautstärke müssen zwischen {0} und {1} % liegen",
 "The PIN must have {0} to {1} digits": "Die PIN muss {0} bis {1} Ziffern haben",
 "Please set a PIN first": "Bitte zuerst eine PIN setzen",
 "The display can lock after 1 to {0} minutes": "Das Display kann sich nach 1 bis {0} Minuten sperren",

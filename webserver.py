@@ -33,6 +33,7 @@ import eth
 import hal
 import ntp_clock
 import display as disp_mod
+import levels
 import live_state
 import logo
 import screens
@@ -725,6 +726,7 @@ def validate_config(new_cfg):
             gen["start_screen"] = "clock"
         gen["name"] = str(gen.get("name") or "").strip()[:32]
     display_lock.validate(new_cfg)
+    levels.validate(new_cfg)
     tm = new_cfg.get("time")
     if isinstance(tm, dict):
         host = str(tm.get("ntp_server") or "").strip()
@@ -1126,14 +1128,15 @@ async def _serve(reader, writer, method, path, headers, body):
                 await json_response(writer, {"ok": False, "msg": str(e)}, status=400)
         elif method == "GET" and route.startswith("/static/"):
             await _send_static(writer, route[len("/static/"):], headers, "v" in q)
-        elif route == "/api/lock" and method in ("GET", "POST"):
+        elif route in ("/api/lock", "/api/levels") and method in ("GET", "POST"):
+            part = display_lock if route == "/api/lock" else levels
             if method == "POST":
                 try:
-                    display_lock.change(_cfg(), json_body(body), save_now)
+                    part.change(_cfg(), json_body(body), save_now)
                 except ValueError as e:
                     await json_response(writer, {"ok": False, "msg": str(e)}, status=400)
                     return
-            await json_response(writer, dict(display_lock.to_json(_cfg()), ok=True))
+            await json_response(writer, dict(part.to_json(_cfg()), ok=True))
         elif method == "POST" and route == "/api/time":
             try:
                 data = json_body(body)

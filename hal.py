@@ -200,6 +200,7 @@ def charging():
 # isPlaying() only reports the running I2S output, not whether anything can be heard; so only counters, no action.
 # Result in BEEP (last_t is set by the application with its clock).
 BEEP_VOLUME = 128
+VOLUME = [None]          # chosen volume 0-255 (levels.py), None = as the firmware has set it
 BEEP = {"n": 0, "ok": 0, "fail": 0, "silent": 0, "not_running": 0, "last_t": 0, "last_ms": 0, "last": "",
         "volume": None}
 
@@ -215,8 +216,23 @@ async def beep_series(tones=TEST_TONES, gap_ms=1500):
         await sleep_ms(ms + gap_ms)
 
 
+def volume():
+    """Volume of the next tone, 0-255."""
+    if VOLUME[0] is not None:
+        return VOLUME[0]
+    if not IS_DEVICE:
+        return BEEP_VOLUME
+    try:
+        import M5
+        return M5.Speaker.getVolume() or BEEP_VOLUME
+    except Exception:
+        return BEEP_VOLUME
+
+
 def beep(freq=2200, ms=180):
     """Short tone from the speaker (M5Unified plays in the background). -> True if it plays. Nothing on the PC."""
+    if VOLUME[0] == 0:
+        return False
     BEEP["n"] += 1
     if not IS_DEVICE:
         BEEP["last"] = "pc"
@@ -228,10 +244,9 @@ def beep(freq=2200, ms=180):
         spk = M5.Speaker
         if not spk.isRunning():
             BEEP["not_running"] += 1         # only count: tone() starts it itself
-        vol = spk.getVolume()
-        if not vol:
-            spk.setVolume(BEEP_VOLUME)
-            vol = BEEP_VOLUME
+        vol = volume()
+        if vol != spk.getVolume():
+            spk.setVolume(vol)
         BEEP["volume"] = vol
         spk.tone(freq, ms)
         if not spk.isPlaying():

@@ -37,6 +37,7 @@ import display as disp
 import display_lock
 import ntp_clock
 import webserver
+import levels
 import live_state
 import logo as logo_mod
 import perf
@@ -326,6 +327,8 @@ async def display_task(d, cfg):
         await show(page)
 
     locked = display_lock.locked(cfg)
+    display_lock.used()
+    levels.apply(cfg)
     last_pos = time.ticks_ms()
     d.clear(disp.BLACK)
     await show(name)
@@ -369,6 +372,10 @@ async def display_task(d, cfg):
 
         if usb_keyboard.KEYS or TAPS:
             display_lock.used()
+            if levels.dark():                           # nobody could see what was touched: only switch it on
+                TAPS.clear()
+                usb_keyboard.KEYS.clear()
+        levels.apply(cfg)
 
         if usb_keyboard.KEYS:
             # All waiting keys at once, then draw: fast typing must not wait for the display

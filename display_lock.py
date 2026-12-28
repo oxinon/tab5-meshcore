@@ -24,11 +24,12 @@ FILE = "lock.json"
 ITER = 200                          # ~10 ms on the Tab5; more would not help a PIN with a few digits
 MIN_DIGITS, MAX_DIGITS = 4, 8
 MAX_MINUTES = 240
+AWAKE_MS = 10000                    # locked: bright for so long after a touch (the keypad always)
 PAD_IDLE_MS = 30000                 # keypad without a touch: back to the clock
 WHO = "display"                     # name for the failed attempts in auth
 KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "DEL", "0", "OK")
 
-_S = {"open": False, "last": 0, "want": "clock", "text": "", "wrong": False}
+_S = {"open": False, "last": 0, "awake": True, "want": "clock", "text": "", "wrong": False, "pad": False}
 _PIN = [None]                       # content of lock.json, {} = no PIN
 _DRAWN = {}
 
@@ -80,7 +81,7 @@ def lock():
 
 def used():
     """A touch or a key: the time starts again."""
-    _S["last"] = hal.ticks_ms()
+    _S.update(last=hal.ticks_ms(), awake=True)
 
 
 def idle_ms():
@@ -109,13 +110,21 @@ def check(cfg):
     return not _S["open"]
 
 
+def dimmed(cfg):
+    """Locked and nobody there? Remembered until the next touch, because hal.ticks_diff only covers some days."""
+    if _S["awake"] and idle_ms() >= (PAD_IDLE_MS if _S["pad"] else AWAKE_MS):
+        _S["awake"] = False
+    return locked(cfg) and not _S["awake"]
+
+
 def hides_messages(cfg):
     return locked(cfg) and not settings(cfg).get("messages")
 
 
 def gate(name, cfg):
     """Page that is shown when `name` is wanted: the keypad if it is locked."""
-    if name == "clock" or not locked(cfg):
+    _S["pad"] = name != "clock" and locked(cfg)
+    if not _S["pad"]:
         return name
     _S.update(want=name, text="", wrong=False)
     return PAGE

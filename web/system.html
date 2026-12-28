@@ -134,6 +134,18 @@ display shows a new initial password.</div>
 </div>
 
 <div class="card">
+<h2>Brightness &amp; volume</h2>
+<div class="row">
+  <div class="field"><label for="v_brightness">Brightness of the display: <span id="v_brightness_val" data-noi18n></span></label><input id="v_brightness" type="range" min="5" max="100" step="5" oninput="levelShow()" onchange="saveLevel('brightness')"></div>
+  <div class="field"><label for="v_locked">Brightness while locked: <span id="v_locked_val" data-noi18n></span></label><input id="v_locked" type="range" min="0" max="100" step="5" oninput="levelShow()" onchange="saveLevel('locked')"></div>
+  <div class="field"><label for="v_volume">Volume: <span id="v_volume_val" data-noi18n></span></label><input id="v_volume" type="range" min="0" max="100" step="5" oninput="levelShow()" onchange="saveLevel('volume')"></div>
+</div>
+<div class="hint">Takes effect when you let go of the slider; the volume is played as a short tone. With the display lock switched on, the locked display
+gets darker 10 seconds after the last touch, at 0 % it switches off. A touch makes it bright again.</div>
+<span id="v_msg" class="muted"></span>
+</div>
+
+<div class="card">
 <div class="cardhead"><h2>Display lock</h2><span class="pill" id="k_badge"><i>&middot;</i>&ndash;</span></div>
 <label class="check"><input id="k_on" type="checkbox"> Lock the display with a PIN (the clock screen stays visible)</label>
 <div class="row">
@@ -515,6 +527,14 @@ async function saveGeneral() {
   if (res.ok) { CFG = res.config || c; $('g_msg').textContent = t('Saved – active immediately.'); generalFill(CFG, SCREENS); }
   else $('g_msg').textContent = t('Error while saving: {e}', {e: res.msg || r.status});
 }
+// ---- Brightness and volume (/api/levels): saved when the slider is let go ----
+const LEVELS = ['brightness', 'locked', 'volume'];
+function levelShow() { LEVELS.forEach(k => { $('v_' + k + '_val').textContent = $('v_' + k).value + ' %'; }); }
+async function saveLevel(k) {
+  const r = await fetch('/api/levels', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({[k]: +$('v_' + k).value})});
+  const d = await r.json();
+  $('v_msg').textContent = d.ok ? t('Saved – active immediately.') : d.msg || t('Error while saving: {e}', {e: r.status});
+}
 // ---- Display lock (/api/lock): takes effect at once; the PIN is never sent back ----
 function lockFill(k) {
   $('k_on').checked = k.enabled; $('k_min').value = k.minutes; $('k_msgs').checked = k.messages;
@@ -555,6 +575,7 @@ async function load() {
   modeHint(); staticUi(); lanUi();
   try { const st = await (await fetch('/api/status')).json(); SCREENS = st.screens || []; STITLES = st.screen_titles || {}; } catch (e) { }
   generalFill(c, SCREENS);
+  try { const v = await (await fetch('/api/levels')).json(); LEVELS.forEach(k => { $('v_' + k).value = v[k]; }); levelShow(); } catch (e) { }
   try { lockFill(await (await fetch('/api/lock')).json()); } catch (e) { }
   await themeLoad();
   logoOpts();

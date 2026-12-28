@@ -45,6 +45,8 @@ official one of MeshCore or M5Stack.
 - **Display lock:** in the browser, page System, set a PIN and after how many minutes without a touch the display locks. It then goes back to the clock,
   which stays visible without the PIN; the latest messages on it are hidden while locked, unless you allow them. It is also locked after every start.
   PIN forgotten: set a new one in the browser. The lock protects the display only: over USB everything on the Tab5 can be read.
+- **Brightness and volume:** sliders in the browser, page System. The locked display gets darker after 10 seconds or switches off; a touch makes it
+  bright again.
 - **Sound** for direct messages and mentions. Clock page with your logo, the state of the node and the latest messages (a tap
   opens the conversation). System page with network, login, certificate, logo and time.
 

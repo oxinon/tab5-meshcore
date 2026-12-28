@@ -18,6 +18,7 @@ import os
 import app
 import app_info
 import hal
+import levels
 import perf
 
 _data_dir = None
@@ -95,6 +96,7 @@ DEFAULT_CONFIG = {
         "minutes": 5,             # without a touch or key until it locks again
         "messages": False,        # show the latest messages on the clock page while locked
     },
+    "levels": levels.DEFAULT,     # brightness and volume in percent, see levels.py
     "time": {
         "ntp_server": "",         # empty = pool.ntp.org; in an own network e.g. the IP address of a time server
     },

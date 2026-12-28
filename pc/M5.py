@@ -301,12 +301,19 @@ class _Lcd(_Surface):
     def __init__(self):
         _Surface.__init__(self)
         self.pushes = self.shown = 0
+        self.brightness = 127
 
     def newCanvas(self, w, h, bpp=16, psram=True):
         return _Canvas(self, w, h)
 
     def show(self, _img, _x, _y, _w, _h):      # picture of the camera
         self.shown += 1
+
+    def getBrightness(self):
+        return self.brightness
+
+    def setBrightness(self, brightness):
+        self.brightness = brightness
 
     def save_ppm(self, path):
         with open(path, "wb") as f:

@@ -20,6 +20,7 @@ import app_screens as A
 import display as disp
 import display_lock as L
 import hal
+import levels
 import mesh
 import mesh_proto as P
 import mesh_store
@@ -123,6 +124,14 @@ async def locked():
     await at(nav["system"], L.PAGE)
     later(L.PAD_IDLE_MS)                                    # keypad left alone
     await until(lambda: seen[-1] == "clock")
+    L.used()
+    levels.change(cfg, {"locked": 0, "brightness": 80}, save)      # locked and left alone: off, the first touch only wakes it
+    assert M5.Lcd.brightness == 204
+    later(L.AWAKE_MS)
+    await until(lambda: M5.Lcd.brightness == 0)
+    taps.append((nav["contacts"][0] + 20, nav["contacts"][1] + 20))
+    await until(lambda: M5.Lcd.brightness == 204)
+    assert seen[-1] == "clock" and not taps
     await at(nav["contacts"], L.PAGE)
     for k in "2468":
         await at(L.PAD[L.KEYS.index(k)], L.PAGE)

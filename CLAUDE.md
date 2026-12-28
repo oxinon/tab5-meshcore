@@ -13,6 +13,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 - `posture.py`: landscape or upright, from the acceleration sensor (`hal.accel`). `screens.turn` then sets all places on the screen in
   `screens._arrange`, `app_screens.arrange` and `keyboard.arrange`. No fixed coordinates in the pages: every new place goes there, for both positions.
 - `display_lock.py`: PIN for all pages except the clock. Every change of the page in `main.display_task` goes through `go()`, which asks `gate()`.
+- `levels.py`: brightness (also while locked) and volume; `apply()` in the loop of `main.display_task`.
 - `usb_port.py`: who uses the USB-A socket, the node (`mesh_link.UsbLink`) or the keyboard. Only one of them at a time.
 - `usb_keyboard.py`: keys of a USB keyboard (module `usbhost` of the firmware) into `KEYS`, handled by `screens.key` / `app_screens.key`.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).
