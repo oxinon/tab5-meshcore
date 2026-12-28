@@ -34,6 +34,7 @@ import hal
 import eth
 import wifi_manager
 import display as disp
+import display_lock
 import ntp_clock
 import webserver
 import live_state
@@ -281,7 +282,7 @@ async def display_task(d, cfg):
         want = cfg.get("general", {}).get("start_screen", "clock")
         return want if want in lst else lst[0]
 
-    name = start_name()
+    name = "clock" if display_lock.locked(cfg) else start_name()
 
     async def show(new_name=None, full=True):
         """Change the page (new_name) or refresh its values (full=False). In pieces; a new tap
@@ -292,7 +293,7 @@ async def display_task(d, cfg):
         lst = screens.active_screens()
         if new_name is not None:
             name = new_name
-        if name not in lst:
+        if name not in lst and name != display_lock.PAGE:
             name = lst[0]
         if full:
             screens.status_bar(d, cfg, name, force=True)
@@ -317,6 +318,14 @@ async def display_task(d, cfg):
             t = ts = time.ticks_ms()
         perf.draw(name, time.ticks_diff(time.ticks_ms(), t))
 
+    async def go(target):
+        """Change to a page; while the display is locked the keypad comes first."""
+        page = display_lock.gate(target, cfg)
+        if page != display_lock.PAGE:
+            screens.on_nav(page)
+        await show(page)
+
+    locked = display_lock.locked(cfg)
     last_pos = time.ticks_ms()
     d.clear(disp.BLACK)
     await show(name)
@@ -344,6 +353,23 @@ async def display_task(d, cfg):
                 last_draw = time.ticks_ms()
                 continue
 
+        # Before the touches: what was tapped after the time has passed does not count any more
+        was, locked = locked, display_lock.check(cfg)
+        if (locked and not was) or (name == display_lock.PAGE and (not locked or display_lock.idle_ms() >= display_lock.PAD_IDLE_MS)):
+            TAPS.clear()
+            usb_keyboard.KEYS.clear()
+            manual = False
+            await go("clock")
+            last_switch = last_draw = time.ticks_ms()
+            continue
+        if was and not locked and name == "clock":      # switched off in the browser: the messages may be shown again
+            await show()
+            last_draw = now
+            continue
+
+        if usb_keyboard.KEYS or TAPS:
+            display_lock.used()
+
         if usb_keyboard.KEYS:
             # All waiting keys at once, then draw: fast typing must not wait for the display
             r = False
@@ -353,8 +379,7 @@ async def display_task(d, cfg):
             if r:
                 manual = True
                 if isinstance(r, tuple):
-                    screens.on_nav(r[1])
-                    await show(r[1])
+                    await go(r[1])
                 else:
                     await show(full=(r == "full"))
                 last_switch = last_draw = time.ticks_ms()
@@ -365,16 +390,14 @@ async def display_task(d, cfg):
             target = screens.nav_hit(x, y)
             if target is not None:
                 manual = target != "clock"
-                screens.on_nav(target)
-                await show(target)
+                await go(target)
                 last_switch = last_draw = now
                 continue
             r = screens.touch(name, x, y, cfg)
             if r:
                 manual = True
                 if isinstance(r, tuple):
-                    screens.on_nav(r[1])
-                    await show(r[1])
+                    await go(r[1])
                 else:
                     await show(full=(r == "full"))
                 last_switch = last_draw = now
@@ -402,7 +425,7 @@ async def display_task(d, cfg):
             last_bar = now
 
         cyc = int(cfg.get("general", {}).get("cycle_seconds", 0) or 0)
-        if cyc and not manual and time.ticks_diff(now, last_switch) >= max(3, cyc) * 1000:
+        if cyc and not manual and not locked and time.ticks_diff(now, last_switch) >= max(3, cyc) * 1000:
             lst = screens.cycle_screens()
             await show(lst[(lst.index(name) + 1) % len(lst)] if name in lst else lst[0])
             last_switch = last_draw = now

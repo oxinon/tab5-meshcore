@@ -7,6 +7,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 |---|---|
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
 | ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
+| ![Settings of the node](docs/settings.png) | ![Display lock with keypad](docs/lock.png) |
 | ![Map](docs/map.png) | ![Upright: clock page and conversation](docs/upright.png) |
 
 (Pictures from the simulated node, all names are made up.)
@@ -41,6 +42,9 @@ official one of MeshCore or M5Stack.
 - **Node:** battery, adverts, trace, restart. "Settings" changes the node as the MeshCore app does: name, position, radio (with presets), TX power, region,
   contacts, telemetry, Bluetooth PIN, on the display and in the browser. In the browser also: create and delete channels,
   command line of the node (firmware 1.18 or later).
+- **Display lock:** in the browser, page System, set a PIN and after how many minutes without a touch the display locks. It then goes back to the clock,
+  which stays visible without the PIN; the latest messages on it are hidden while locked, unless you allow them. It is also locked after every start.
+  PIN forgotten: set a new one in the browser. The lock protects the display only: over USB everything on the Tab5 can be read.
 - **Sound** for direct messages and mentions. Clock page with your logo, the state of the node and the latest messages (a tap
   opens the conversation). System page with network, login, certificate, logo and time.
 

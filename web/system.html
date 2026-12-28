@@ -134,6 +134,20 @@ display shows a new initial password.</div>
 </div>
 
 <div class="card">
+<div class="cardhead"><h2>Display lock</h2><span class="pill" id="k_badge"><i>&middot;</i>&ndash;</span></div>
+<label class="check"><input id="k_on" type="checkbox"> Lock the display with a PIN (the clock screen stays visible)</label>
+<div class="row">
+  <div><label for="k_pin">PIN (4 to 8 digits)</label><input id="k_pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></div>
+  <div><label for="k_pin2">Repeat PIN</label><input id="k_pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></div>
+  <div><label for="k_min">Lock after inactivity (minutes)</label><input id="k_min" type="number" min="1" max="240"></div>
+</div>
+<label class="check"><input id="k_msgs" type="checkbox"> Show the latest messages on the clock screen while locked</label>
+<div class="hint">After this time without a touch the display locks and goes back to the clock. It is also locked after every start.
+PIN forgotten: simply set a new one here.</div>
+<button class="primary" onclick="saveLock()">Apply</button> <span id="k_msg" class="muted"></span>
+</div>
+
+<div class="card">
 <div class="cardhead"><h2>Display colours</h2><span class="pill" id="th_badge"><i>&middot;</i>&ndash;</span></div>
 <div class="row">
   <div><label for="th_preset">Colour scheme</label>
@@ -501,6 +515,23 @@ async function saveGeneral() {
   if (res.ok) { CFG = res.config || c; $('g_msg').textContent = t('Saved – active immediately.'); generalFill(CFG, SCREENS); }
   else $('g_msg').textContent = t('Error while saving: {e}', {e: res.msg || r.status});
 }
+// ---- Display lock (/api/lock): takes effect at once; the PIN is never sent back ----
+function lockFill(k) {
+  $('k_on').checked = k.enabled; $('k_min').value = k.minutes; $('k_msgs').checked = k.messages;
+  $('k_pin').value = $('k_pin2').value = '';
+  $('k_pin').placeholder = $('k_pin2').placeholder = k.has_pin ? t('unchanged (saved)') : '';
+  const on = k.enabled && k.has_pin;
+  badge($('k_badge'), t(on ? 'on' : 'off'), on ? 'ok' : 'info');
+}
+async function saveLock() {
+  const m = $('k_msg'), pin = $('k_pin').value.trim();
+  if (pin !== $('k_pin2').value.trim()) { m.textContent = t('The two PINs are not the same'); return; }
+  const r = await fetch('/api/lock', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: $('k_on').checked, minutes: parseInt($('k_min').value, 10) || 0, messages: $('k_msgs').checked, pin: pin})});
+  const d = await r.json();
+  if (d.ok) { lockFill(d); m.textContent = t('Saved – active immediately.'); }
+  else m.textContent = d.msg || t('Error while saving: {e}', {e: r.status});
+}
 let SCREENS = [], STITLES = {};
 const IP_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
@@ -524,6 +555,7 @@ async function load() {
   modeHint(); staticUi(); lanUi();
   try { const st = await (await fetch('/api/status')).json(); SCREENS = st.screens || []; STITLES = st.screen_titles || {}; } catch (e) { }
   generalFill(c, SCREENS);
+  try { lockFill(await (await fetch('/api/lock')).json()); } catch (e) { }
   await themeLoad();
   logoOpts();
   $('clk_split').checked = (((CFG && CFG.widgets) || {}).clock || {}).split !== false;

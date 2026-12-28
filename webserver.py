@@ -28,6 +28,7 @@ import app
 import app_info
 import auth
 import config_store
+import display_lock
 import eth
 import hal
 import ntp_clock
@@ -723,6 +724,7 @@ def validate_config(new_cfg):
         if gen.get("start_screen") not in screens.active_screens():
             gen["start_screen"] = "clock"
         gen["name"] = str(gen.get("name") or "").strip()[:32]
+    display_lock.validate(new_cfg)
     tm = new_cfg.get("time")
     if isinstance(tm, dict):
         host = str(tm.get("ntp_server") or "").strip()
@@ -1124,6 +1126,14 @@ async def _serve(reader, writer, method, path, headers, body):
                 await json_response(writer, {"ok": False, "msg": str(e)}, status=400)
         elif method == "GET" and route.startswith("/static/"):
             await _send_static(writer, route[len("/static/"):], headers, "v" in q)
+        elif route == "/api/lock" and method in ("GET", "POST"):
+            if method == "POST":
+                try:
+                    display_lock.change(_cfg(), json_body(body), save_now)
+                except ValueError as e:
+                    await json_response(writer, {"ok": False, "msg": str(e)}, status=400)
+                    return
+            await json_response(writer, dict(display_lock.to_json(_cfg()), ok=True))
         elif method == "POST" and route == "/api/time":
             try:
                 data = json_body(body)

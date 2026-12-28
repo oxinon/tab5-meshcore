@@ -12,6 +12,7 @@ import M5
 
 import app
 import display as disp
+import display_lock
 import gfx
 import hal
 import keyboard
@@ -363,9 +364,10 @@ def clock_cards(d, cfg, full):
         DRAWN.clear()
         _CC["key"] = None
     M = app.M
-    key = (M.ver, hal.ticks_ms() // 10000)          # the page is refreshed every second, the contacts are many
+    hide = display_lock.hides_messages(cfg)
+    key = (M.ver, hal.ticks_ms() // 10000, hide)          # the page is refreshed every second, the contacts are many
     if _CC["key"] != key:
-        _CC.update(key=key, node=_node_facts(), msgs=_latest())
+        _CC.update(key=key, node=_node_facts(), msgs=[] if hide else _latest())
         yield
     # ---- node
     x, y, w, h = CC_NODE
@@ -413,6 +415,9 @@ def clock_cards(d, cfg, full):
         ry = CC_ROW_Y + i * CC_ROW_H
         if i >= len(msgs):
             text = "No messages yet" if i == 0 else ""
+            if hide:
+                n = M.unread()[0]
+                text = (("{} new message{}".format(n, "" if n == 1 else "s") if n else "No new messages"), "Tap here to unlock", "")[min(i, 2)]
             if _new(("cc", i), text):
                 d.rect(x + 12, ry, w - 24, CC_ROW_H - 4, CARD, fill=True)
                 if text:
@@ -435,13 +440,14 @@ def clock_cards(d, cfg, full):
         yield
 
 
-def touch_clock(x, y):
+def touch_clock(x, y, locked=False):
+    """locked: only which page is wanted, nothing is opened or marked as read."""
     if gfx.hit(CC_NODE, x, y, 6):
         return "goto", "node"
     if not gfx.hit(CC_MSG, x, y, 6):
         return False
     i = (y - CC_ROW_Y) // CC_ROW_H
-    if 0 <= i < len(CC_CHATS) and CC_CHATS[i] in app.M.chat_list():
+    if not locked and 0 <= i < len(CC_CHATS) and CC_CHATS[i] in app.M.chat_list():
         open_chat(CC_CHATS[i])
         S["keep"] = True
     return "goto", "chats"

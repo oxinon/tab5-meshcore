@@ -18,6 +18,7 @@ import M5
 import app
 import app_screens as A
 import display as disp
+import display_lock as L
 import hal
 import mesh
 import mesh_proto as P
@@ -32,7 +33,13 @@ import fake_tiles
 
 M5.hal_axes = hal.ACCEL_RIGHT, hal.ACCEL_UP
 cfg = config_store.load_config()
-app.setup(cfg, lambda: config_store.save_config(cfg))
+
+
+def save():
+    config_store.save_config(cfg)
+
+
+app.setup(cfg, save)
 ntp_clock._source = "pc"
 d = disp.Display()
 d.raise_errors = True
@@ -80,11 +87,64 @@ def press(*keys):
         screens.draw_screen(d, "chats", cfg, False)
 
 
-async def turned(m):
-    """The display loop of main.py with a Tab5 that is turned: upright, all pages, back to landscape."""
+def main_py():
+    """The functions of main.py without its start."""
     src = open(HERE + "/../main.py").read()
     ns = {"__name__": "main_test"}
     exec(src[:src.index("\ntry:\n    asyncio.run(main())")], ns)
+    return ns
+
+
+async def locked():
+    """The display loop of main.py with the display lock: keypad, unlocking, locking after the time."""
+    ns, seen, draw_gen = main_py(), [], screens.draw_gen
+    taps, nav = ns["TAPS"], dict(screens._tabs())
+
+    def spy(dd, name, *a):
+        seen.append(name)
+        return draw_gen(dd, name, *a)
+
+    async def at(box, page):
+        taps.append((box[0] + box[2] // 2, box[1] + box[3] // 2))
+        await until(lambda: not taps and seen[-1] == page)
+
+    def later(ms):
+        L._S["last"] = time.ticks_add(L._S["last"], -ms)
+    L.change(cfg, {"enabled": True, "minutes": 5, "pin": "2468"}, save)
+    L._PIN[0] = None                                        # read it from the file, as after a restart
+    assert L.locked(cfg) and config_store.load_config()["lock"]["enabled"]
+    cfg["general"]["start_screen"] = "chats"
+    screens.draw_gen = spy
+    loop = asyncio.create_task(ns["display_task"](d, cfg))
+    await until(lambda: seen)
+    assert seen[0] == "clock"
+    await at(nav["system"], L.PAGE)
+    await at(nav["clock"], "clock")
+    await at(nav["system"], L.PAGE)
+    later(L.PAD_IDLE_MS)                                    # keypad left alone
+    await until(lambda: seen[-1] == "clock")
+    await at(nav["contacts"], L.PAGE)
+    for k in "2468":
+        await at(L.PAD[L.KEYS.index(k)], L.PAGE)
+    await at(L.PAD[L.KEYS.index("OK")], "contacts")
+    await at(nav["system"], "system")
+    del seen[:]
+    later(5 * 60000)
+    taps.append((nav["chats"][0] + 20, nav["chats"][1] + 20))       # too late: this tap does not count
+    await until(lambda: seen and seen[-1] == "clock")
+    cfg["general"]["cycle_seconds"] = 1                     # no automatic change of pages while locked
+    await asyncio.sleep(4)
+    assert set(seen) == {"clock"} and not taps, seen
+    L.change(cfg, {"enabled": False}, save)
+    await until(lambda: seen[-1] == "chats")                # now it changes by itself
+    loop.cancel()
+    cfg["general"].update(cycle_seconds=0, start_screen="clock")
+    screens.draw_gen = draw_gen
+
+
+async def turned(m):
+    """The display loop of main.py with a Tab5 that is turned: upright, all pages, back to landscape."""
+    ns = main_py()
     loop = asyncio.create_task(ns["display_task"](d, cfg))
     await until(lambda: "cc_box" in A.DRAWN)
     r, u = M5.hal_axes
@@ -121,6 +181,7 @@ async def main():
         draw(page)
         print(page, "ok")
     A.on_nav("chats")                      # leaves the map: its server is only simulated further down
+    await locked()
     await turned(m)
     # new private channel on the display, then its QR code; keys of a USB keyboard
     A.on_nav("chats")

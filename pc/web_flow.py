@@ -205,6 +205,24 @@ async def flow(c, g, node, dialogs):
         assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
         await shot("m" + (p[1:] or "chat"))
     await g.set_viewport_size({"width": 1300, "height": 950})
+    # display lock
+    await g.goto(B + "/system")
+    await g.wait_for_function("document.querySelector('#k_min').value === '5'")
+    save, msg = "button[onclick='saveLock()']", "document.querySelector('#k_msg').textContent"
+    await g.check("#k_on")
+    await g.fill("#k_pin", "2468")
+    await g.click(save)
+    await g.wait_for_function("/PINs sind nicht gleich/.test(%s)" % msg)
+    await g.fill("#k_pin2", "2468")
+    await g.fill("#k_min", "3")
+    await g.click(save)
+    await g.wait_for_function("/Gespeichert/.test(%s)" % msg)
+    assert await g.input_value("#k_pin") == "" and "an" in await g.inner_text("#k_badge")
+    await g.reload()
+    await g.wait_for_function("document.querySelector('#k_min').value === '3' && document.querySelector('#k_on').checked")
+    await g.locator("#k_badge").scroll_into_view_if_needed()
+    await shot("lock")
+    assert not re.search(r"\b(?:the|lock|repeat)\b", await g.evaluate("document.querySelector('#k_on').closest('.card').innerText"), re.I)
     for p in ("/", "/contacts", "/node", "/system"):                        # everything translated?
         await g.goto(B + p)
         await g.wait_for_timeout(500)

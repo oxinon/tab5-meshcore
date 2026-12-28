@@ -89,6 +89,12 @@ DEFAULT_CONFIG = {
         "hour24": True,
         "show_seconds": True,
     },
+    # PIN on the display for everything except the clock page, see display_lock.py (the PIN itself is in lock.json)
+    "lock": {
+        "enabled": False,
+        "minutes": 5,             # without a touch or key until it locks again
+        "messages": False,        # show the latest messages on the clock page while locked
+    },
     "time": {
         "ntp_server": "",         # empty = pool.ntp.org; in an own network e.g. the IP address of a time server
     },

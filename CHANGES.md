@@ -1,5 +1,10 @@
 # Changes
 
+## 0.12.0 (2026-12-28)
+
+- Display lock: every page except the clock asks for a PIN (4 to 8 digits). Set up in the browser, page System, "Display lock": PIN, minutes without a touch
+  until it locks again and goes back to the clock, and whether the clock page shows the latest messages while locked. Off until a PIN is set.
+
 ## 0.11.0 (2026-12-28)
 
 - Settings of the node, as in the MeshCore app: page Node, "Settings", on the display and in the browser. Name, position, position in adverts, GPS, Bluetooth PIN,

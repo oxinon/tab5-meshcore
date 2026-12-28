@@ -5,6 +5,14 @@
   for (const k in A) P[k] = Object.assign(P[k] || {}, A[k]);
 })(window.I18N_PACK = window.I18N_PACK || {comma: true, T: {}, H: {}, S: {}}, {
 T: {
+"Display lock": "Display-Sperre",
+"Lock the display with a PIN (the clock screen stays visible)": "Display mit einer PIN sperren (die Uhr-Seite bleibt sichtbar)",
+"PIN (4 to 8 digits)": "PIN (4 bis 8 Ziffern)",
+"Repeat PIN": "PIN wiederholen",
+"Lock after inactivity (minutes)": "Sperren nach Inaktivität (Minuten)",
+"Show the latest messages on the clock screen while locked": "Die neuesten Nachrichten auf der Uhr-Seite auch bei Sperre zeigen",
+"After this time without a touch the display locks and goes back to the clock. It is also locked after every start. PIN forgotten: simply set a new one here.": "Nach dieser Zeit ohne Berührung sperrt sich das Display und springt zurück zur Uhr. Auch nach jedem Start ist es gesperrt. PIN vergessen: hier einfach eine neue setzen.",
+"The two PINs are not the same": "Die beiden PINs sind nicht gleich",
 "Saved on the node": "Auf dem Node gespeichert",
 "Settings": "Einstellungen",
 "Name, position, radio, region, contacts, telemetry and Bluetooth PIN. They are stored on the node, as with the MeshCore app.": "Name, Position, Funk, Region, Kontakte, Telemetrie und Bluetooth-PIN. Sie werden auf dem Node gespeichert, wie mit der MeshCore-App.",
@@ -244,6 +252,9 @@ T: {
 },
 H: {},
 S: {
+"The PIN must have {0} to {1} digits": "Die PIN muss {0} bis {1} Ziffern haben",
+"Please set a PIN first": "Bitte zuerst eine PIN setzen",
+"The display can lock after 1 to {0} minutes": "Das Display kann sich nach 1 bis {0} Minuten sperren",
 "Saved on the node": "Auf dem Node gespeichert",
 "Saved, counts after a restart of the node": "Gespeichert, gilt nach einem Neustart des Nodes",
 "Clock of the node set": "Uhr des Nodes gestellt",

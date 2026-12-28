@@ -13,6 +13,7 @@ import M5  # noqa: E402
 import app  # noqa: E402
 import app_screens as A  # noqa: E402
 import display as disp  # noqa: E402
+import display_lock  # noqa: E402
 import fake_node  # noqa: E402
 import live_state  # noqa: E402
 import ntp_clock  # noqa: E402
@@ -125,6 +126,16 @@ async def main():
         shot("22_setting_%s" % k, "node")
     A.S["set"] = None
     shot("9_system", "system")
+    cfg["lock"]["enabled"] = True
+    display_lock.set_pin("2468")
+    shot("23_clock_locked", "clock")
+    display_lock.gate("chats", cfg)
+    for k in "246":
+        display_lock.key(k)
+    shot("24_pin", display_lock.PAGE)
+    display_lock.key("ENTER")
+    shot("25_pin_wrong", display_lock.PAGE, False)
+    cfg["lock"]["enabled"] = False
     m.state = "lost"
     shot("10_clock_lost", "clock")
     for t in tasks:

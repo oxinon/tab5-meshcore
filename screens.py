@@ -9,6 +9,7 @@ Layout:
 Pages (active_screens):
   clock        clock with logo, start page
   ...          pages of the application (app_screens.ORDER)
+  pin          keypad of the display lock (display_lock.py), not in the navigation
   system       network on the left (LAN, WiFi, HTTPS, clock/NTP), device on the right (firmware, running time,
                memory, delay of the loop, battery, login), address of the web interface at the bottom
 
@@ -19,6 +20,7 @@ Texts on the device: English (fonts of the firmware are ASCII only).
 
 import auth
 import display as disp
+import display_lock
 import eth
 import gfx
 import hal
@@ -41,13 +43,14 @@ CLEAR_STRIPS = 4         # clear the content in 4 strips (~5 ms each instead of 
 CLOCK = {"zone_y0": TOP, "time_px": 144, "time_y": 296, "date_px": 40, "date_y": 470}
 
 SYSTEM_TAIL = ("system",)
-TITLES = {"clock": "Clock", "system": "System"}
+TITLES = {"clock": "Clock", "system": "System", display_lock.PAGE: "PIN"}
 
 
 def arrange(portrait):
     """Sizes and places for landscape or upright, in all modules that draw. Afterwards draw everything again."""
     _arrange(portrait)
     app_screens.arrange(portrait)
+    display_lock.arrange(portrait)
 
 
 def turn(d, portrait):
@@ -85,6 +88,8 @@ def shows_seconds(name, cfg):
     """Does the page show seconds? Then main.py refreshes it every second."""
     if name == "clock":
         return bool((cfg.get("general") or {}).get("show_seconds", True))
+    if name == display_lock.PAGE:               # seconds to wait after wrong attempts
+        return True
     return name not in SYSTEM_TAIL and app_screens.shows_seconds(name)
 
 
@@ -179,7 +184,8 @@ def status_bar(d, cfg, name, force=False):
     chg = _charging() if bat is not None else False
     wifi = wifi_state(live_state.STATE.get("net") or {})
     note = app.bar_note()                      # short text of the application, e.g. unread messages
-    key = (name, clock, f, w, note, lan, bat, chg, wifi, disp.themed(disp.BLACK))
+    closed = display_lock.locked(cfg)
+    key = (name, closed, clock, f, w, note, lan, bat, chg, wifi, disp.themed(disp.BLACK))
     if key == _BAR["key"] and not force:
         return False
     _BAR["key"] = key
@@ -219,6 +225,8 @@ def status_bar(d, cfg, name, force=False):
         xr = gfx.chip(d, xr, 10, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER) - 12
     if note:
         xr = gfx.chip(d, xr, 10, note, disp.ACCENT) - 12
+    if closed:
+        xr = gfx.chip(d, xr, 10, "Locked", disp.FG_DIM) - 12
     if PORTRAIT:                               # less room: only the page, as long as the symbols allow
         d.text(_fit(d, where, "small", xr - 24), 24, 14, disp.ACCENT, size="small", bg=disp.BLACK)
     d.hline(0, TOP - 1, W, disp.ACCENT_DIM)
@@ -237,6 +245,8 @@ def _tabs():
 
 def nav_bar(d, active):
     """Draw the navigation (at every change of the page, ~10-20 ms)."""
+    if active == display_lock.PAGE:
+        active = display_lock.wanted()
     d.clear_rect(0, NAV_Y, W, NAV_H)
     d.hline(0, NAV_Y, W, disp.FG_FAINT)
     # button area in a colour of its own (role "button"), text in the text colour; the active page
@@ -261,7 +271,7 @@ def on_nav(name):
 
 def resumable(name):
     """May a refresh of this page be interrupted without drawing it completely again?"""
-    return name in getattr(app_screens, "RESUMABLE", ())
+    return name == display_lock.PAGE or name in getattr(app_screens, "RESUMABLE", ())
 
 
 def nav_hit(x, y):
@@ -534,6 +544,8 @@ def draw_gen(d, name, cfg, full=True):
             g = _clock(d, cfg, full)
         elif name == "system":
             g = _system(d, cfg, full)
+        elif name == display_lock.PAGE:
+            g = display_lock.draw(d, full)
         else:
             g = app_screens.draw(d, name, cfg, full)
         if g is not None:
@@ -569,6 +581,8 @@ def key(name, k, cfg):
             lst = active_screens()
             n = int(k[1:]) - 1
             return ("goto", lst[n]) if n < len(lst) else False
+        if name == display_lock.PAGE:
+            return display_lock.key(k)
         if name == "clock" or name in SYSTEM_TAIL:
             return False
         return app_screens.key(name, k)
@@ -583,9 +597,11 @@ def touch(name, x, y, cfg):
     if name in SYSTEM_TAIL:
         return False
     try:
+        if name == display_lock.PAGE:
+            return display_lock.touch(x, y)
         if name == "clock":
             split = ((cfg.get("widgets") or {}).get("clock") or {}).get("split", True)
-            return app_screens.touch_clock(x, y) if split else False
+            return app_screens.touch_clock(x, y, display_lock.locked(cfg)) if split else False
         r = app_screens.touch(name, x, y, cfg)
         return r if r == "full" or isinstance(r, tuple) else bool(r)
     except Exception as e:
