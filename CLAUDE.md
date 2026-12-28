@@ -7,6 +7,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 
 - `mesh_proto.py`: protocol, only bytes in and out. `mesh_link.py`: connection over TCP or USB, one command at a time. `mesh.py`: sessions, channels, contacts,
   messages, actions (return `(ok, text)`). `repeater.py`: repeaters by radio (login, status, console), one request at a time.
+  `node_settings.py`: settings of the node, one table for display and browser; a new setting is one line there plus reading and writing it.
   `mesh_store.py`: messages in memory and in `messages.jsonl`. `mesh_text.py`: decoding, umlauts, wrapping.
 - `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `map`, `node`. `keyboard.py`: on-screen keyboard.
 - `posture.py`: landscape or upright, from the acceleration sensor (`hal.accel`). `screens.turn` then sets all places on the screen in

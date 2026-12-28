@@ -17,6 +17,7 @@ import hal
 import keyboard
 import mesh_proto as P
 import mesh_store
+import node_settings as N
 import ntp_clock
 import qr
 import repeater
@@ -25,6 +26,7 @@ import screens
 import tiles
 import usb_keyboard
 from gfx import CARD
+from mesh_link import LinkError
 from mesh_text import draw as put, draw_right, fit, shown, tail, width, wrap
 
 ORDER = ["chats", "contacts", "map", "node"]
@@ -46,6 +48,7 @@ S = {"scan": None,                          # reading a QR code: {"what": channe
      "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
      "rep": None,                           # managing the open contact, a repeater: {"tab": status | console, "text", "typing"}
+     "set": None,                           # settings of the node: {"tab", "key": open setting or None, "text", "busy", "note"}
      "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code, "me" = own contact
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
@@ -58,7 +61,7 @@ def arrange(portrait):
     global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
     global TITLE_W, QR_BTN, DEL_BTN, OLDER, NEWER, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W, N_FIELD, N_KINDS, N_SCAN, N_CREATE, N_TEXT
     global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY
-    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, R_TABS, R_TITLE, M_W, M_H, M_BTN
+    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, NODE_SET, SET_TABS, SET_Y, SET_COLS, R_TABS, R_TITLE, M_W, M_H, M_BTN
     keyboard.arrange(portrait)
     PORTRAIT = bool(portrait)
     W, NAV_Y = (720, 1124) if portrait else (1280, 636)
@@ -118,6 +121,15 @@ def arrange(portrait):
         C_Y, C_ROW, CT_X, CT_W, CT_TOAST = TOP + 72, 72, 300, 740, 490
         ACTIONS = [(16, 540, 300, 72), (332, 540, 300, 72), (648, 540, 300, 72)]
         NODE_BOXES = [(16 + i * 209, 540, 200, 72) for i in range(6)]
+    # settings of the node: its button on the page, tabs, first row or option, options side by side
+    if portrait:
+        NODE_SET = (16, NAV_Y - 254, 688, 72)
+        SET_TABS = [(16 + i * 174, TOP + 70, 166, 54) for i in range(4)]
+        SET_Y, SET_COLS = TOP + 140, 2
+    else:
+        NODE_SET = (1028, 456, 236, 72)
+        SET_TABS = [(656 + i * 153, TOP + 6, 145, 54) for i in range(4)]
+        SET_Y, SET_COLS = TOP + 72, 4
     # managing a repeater
     R_TABS = (("status", "Status", (SIDE_X - 148, TOP + 6, 136, 54)), ("console", "Console", (SIDE_X, TOP + 6, SIDE_W, 54)))
     R_TITLE = 250 if portrait else 640
@@ -155,7 +167,7 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None)
+    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None, set=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
@@ -265,7 +277,7 @@ def draw(d, name, cfg, full=True):
     if full:
         DRAWN.clear()
     # A sub-page was opened or closed by an action: the parts are elsewhere now
-    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view())
+    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view(), _set_view())
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
         h = (NAV_Y - TOP) // 4
@@ -281,7 +293,7 @@ def draw(d, name, cfg, full=True):
     elif name == "map":
         yield from _map(d)
     elif name == "node":
-        yield from _node(d, cfg)
+        yield from (_setting(d) if _open() else _settings(d)) if S["set"] else _node(d, cfg)
 
 
 def touch(name, x, y, cfg):
@@ -295,7 +307,7 @@ def touch(name, x, y, cfg):
     if name == "map":
         return _touch_map(x, y)
     if name == "node":
-        return _touch_node(x, y)
+        return _touch_node(x, y) if not S["set"] else _touch_setting(x, y) if _open() else _touch_settings(x, y)
     return False
 
 
@@ -1186,6 +1198,8 @@ def key(name, k):
         return _key_repeater(k) if S["rep"] else _key_contact(k) if S["contact"] else _key_contacts(k)
     if name == "map":
         return _key_map(k)
+    if name == "node" and S["set"]:
+        return _key_setting(k)
     return False
 
 
@@ -1517,7 +1531,8 @@ def _node(d, cfg):
     for k in range(2):
         s = lines[k] if k < len(lines) else ("", "")
         _line(d, ("note", k), 40, y0 + k * 36, W - 80, shown(s[0]), disp.FG_DIM, right=s[1])
-    _line(d, "toast", 40, y0 + 88, W - 80, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    _line(d, "toast", 40, y0 + 88, W - 80 if PORTRAIT else NODE_SET[0] - 60, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    _button(d, "set", NODE_SET, "Settings", active=M.online, off=not M.online)
     yield
     for k, box in enumerate(_node_boxes()):
         op, label = NODE_BUTTONS[k]
@@ -1529,6 +1544,8 @@ def _node(d, cfg):
 
 def _touch_node(x, y):
     M = app.M
+    if gfx.hit(NODE_SET, x, y, 4):
+        return _open_settings() if M.online else False
     for k, box in enumerate(_node_boxes()):
         if gfx.hit(box, x, y, 4):
             op = NODE_BUTTONS[k][0]
@@ -1544,6 +1561,212 @@ def _touch_node(x, y):
                 _run({"advert": lambda: M.advert(False), "flood": lambda: M.advert(True), "trace": M.trace, "rescan": M.rescan}[op]())
             return True
     return False
+
+
+# ---------------------------------------------------------------------
+# Settings of the node (node_settings.py): a list in four tabs, and a page for each setting
+# ---------------------------------------------------------------------
+SET_ROW = 70
+
+
+def _open_settings():
+    s = S["set"] = {"tab": 0, "key": None, "text": "", "busy": True, "note": None}
+    S.update(toast=None, sure=None)
+
+    async def job():
+        try:
+            await app.M.load_settings()
+        except LinkError as e:
+            s["note"] = (shown(str(e)), False)
+        s["busy"] = False
+        _refresh()
+    app.JOBS.append(job())
+    return "full"
+
+
+def _open():
+    """The setting that is open, None = the list"""
+    for t in N.table(app.M) if S["set"] and S["set"]["key"] else ():
+        if t[0] == S["set"]["key"]:
+            return t
+    return None
+
+
+def _set_view():
+    s = S["set"]
+    return s and (s["tab"], s["key"])
+
+
+def _set_note(d, x, y, w):
+    """What is going on -> drawn as one line"""
+    s, M = S["set"], app.M
+    text, ok = ("Please wait ...", None) if s["busy"] else (shown(M.text), False) if not M.online else s["note"] or ("", None)
+    _line(d, "s_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER)
+
+
+def _settings(d):
+    s = S["set"]
+    _button(d, "back", BACK, "Back")
+    _set_note(d, 160, TOP + 20, W - 176 if PORTRAIT else SET_TABS[0][0] - 176)
+    for i, box in enumerate(SET_TABS):
+        _button(d, ("s_tab", i), box, N.GROUPS[i], active=s["tab"] == i)
+    yield
+    rows = [t for t in N.table(app.M) if t[1] == s["tab"]]
+    for i in range(7):
+        t = rows[i] if i < len(rows) else None
+        text = "" if t is None else shown(N.label(t[0], t[5]))
+        if not _new(("s_row", i), t and (t[0], text)):
+            continue
+        y = SET_Y + i * SET_ROW
+        d.rect(16, y, W - 32, SET_ROW - 6, CARD if t else disp.BLACK, fill=True)
+        if t:
+            put(d, t[2], 40, y + 18, disp.FG_DIM, "small", CARD)
+            yield
+            draw_right(d, fit(d, text, "small", W // 2 - 60) if text else "****" if t[0] == "pin" else ">" if t[3] == "action" else "-", W - 40, y + 18, disp.FG, "small", CARD)
+        yield
+
+
+def _touch_settings(x, y):
+    s = S["set"]
+    if gfx.hit(BACK, x, y, 6):
+        S["set"] = None
+        return "full"
+    for i, box in enumerate(SET_TABS):
+        if gfx.hit(box, x, y, 4):
+            s.update(tab=i, note=None)
+            return "full"
+    rows = [t for t in N.table(app.M) if t[1] == s["tab"]]
+    i = (y - SET_Y) // SET_ROW
+    if y < SET_Y or i >= len(rows) or s["busy"] or not app.M.online:
+        return False
+    t = rows[i]
+    s.update(key=t[0], text=t[5] if t[3] in N.TYPED else "", note=None)
+    S["sure"] = None
+    KB.reset("Save", shift=False)
+    KB.signs = t[3] == "num" or t[0] == "position"
+    return "full"
+
+
+def _set_options(key):
+    """-> [(value, name, box)]"""
+    out, w = [], (W - 32 + 10) // SET_COLS
+    many = len(N.options(key)) > 12
+    for i, (v, text) in enumerate(N.options(key)):
+        h = 66 if many else 80
+        out.append((v, text, (16 + i % SET_COLS * w, SET_Y + (96 if PORTRAIT else 56) + i // SET_COLS * h, w - 10, h - 10)))
+    return out
+
+
+def _setting(d):
+    s = S["set"]
+    key, _g, name, kind, hint, now = _open()
+    ready = app.M.online and not s["busy"]
+    _button(d, "back", BACK, "Back")
+    _line(d, "title", 160, TOP + 20, W - 190, name, disp.ACCENT)
+    yield
+    if kind in N.TYPED:
+        _field(d, "s_f", N_FIELD, s["text"], "Empty")
+        _button(d, "s_ok", N_CREATE, "Really?" if _asks("set") else "Save", active=ready, off=not ready)
+        yield
+        _para(d, "s_h", 24, TOP + 146, hint, disp.FG_DIM)
+        _set_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
+        yield
+        yield from _rep_keyboard(d)
+        return
+    _para(d, "s_h", 24, SET_Y + 6, hint, disp.FG_DIM)
+    for v, text, box in _set_options(key):
+        _button(d, ("s_o", v), box, "Really change?" if _asks(("set", v)) else text, active=v == now and kind != "action", off=not ready)
+        yield
+    y = max([b[1] + b[3] for _v, _t, b in _set_options(key)]) + 12
+    _set_note(d, 24, y, W - 48)
+
+
+def _set_save(v):
+    """Writes the open setting; a risky one after a second tap."""
+    s, M = S["set"], app.M
+    t = _open()
+    if s["busy"] or not M.online or t is None:
+        return
+    if v == t[5] and t[3] != "action":
+        s["key"] = None
+        return
+    if t[0] in N.RISKY and not _sure("set" if t[3] in N.TYPED else ("set", v)):
+        s["note"] = ("Wrong radio settings cut the node off from the others. Tap again to confirm.", False)
+        return
+    s.update(busy=True, note=None)
+
+    async def job():
+        ok, text = await N.change(M, t[0], v)
+        s.update(busy=False, note=(shown(text), ok))
+        if ok and s["key"] == t[0]:
+            s["key"] = None                                     # back to the list
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _set_edit(text):
+    s = S["set"]
+    s.update(text=text[:40], note=None)
+    S["sure"] = None
+
+
+def _set_close():
+    S["set"].update(key=None, note=None)
+    S["sure"] = None
+    return "full"
+
+
+def _touch_setting(x, y):
+    s = S["set"]
+    if gfx.hit(BACK, x, y, 6):
+        return _set_close()
+    t = _open()
+    if t[3] not in N.TYPED:
+        for v, _text, box in _set_options(t[0]):
+            if gfx.hit(box, x, y, 4):
+                _set_save(v)
+                return True
+        return False
+    if y >= KB_Y:
+        k = KB.touch(x, y, KB_Y)
+        if k == "CLOSE":
+            return _set_close()
+        if k == "DONE":
+            _set_save(s["text"])
+        elif k:
+            text = KB.apply(k, s["text"])
+            if text != s["text"]:
+                _set_edit(text)
+        return True
+    if gfx.hit(N_CREATE, x, y, 6):
+        _set_save(s["text"])
+        return True
+    return False
+
+
+def _key_setting(k):
+    s, t = S["set"], _open()
+    if t is None:
+        if k == "ESC":
+            S["set"] = None
+            return "full"
+        if k == "TAB":
+            s.update(tab=(s["tab"] + 1) % len(N.GROUPS), note=None)
+            return "full"
+        return False
+    if k == "ESC":
+        return _set_close()
+    if t[3] not in N.TYPED:
+        return False
+    if k == "ENTER":
+        _set_save(s["text"])
+        return True
+    text = _edit(k, s["text"])
+    if text is None:
+        return False
+    _set_edit(text)
+    KB.shift = False
+    return True
 
 
 # ---------------------------------------------------------------------

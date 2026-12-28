@@ -13,6 +13,12 @@
 <div class="res" style="overflow-x:auto"><table class="data" id="n_tab"><tbody></tbody></table></div>
 </div>
 <div class="card">
+<div class="cardhead"><h2>Node settings</h2></div>
+<div class="hint">Name, position, radio, region, contacts, telemetry and Bluetooth PIN. They are stored on the node, as with the MeshCore app.</div>
+<button type="button" class="primary" id="s_open" onclick="SET.toggle()">Settings</button> <span id="s_msg" class="muted" role="status"></span>
+<form id="s_form" hidden onsubmit="SET.save(); return false"></form>
+</div>
+<div class="card">
 <div class="cardhead"><h2>Channels</h2></div>
 <div class="res" style="overflow-x:auto"><table class="data" id="ch_tab"><tbody></tbody></table></div>
 <button class="primary" type="button" onclick="SHARE.create(poll)">New channel</button>
@@ -23,17 +29,6 @@
 </div>
 <div class="hint">Channels without a key of their own can be read by everybody who knows the name. The name Public without a key is the world-wide public channel.</div>
 <button type="button" onclick="addChannel()">Add channel</button>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Node settings</h2></div>
-<div class="row">
-  <div><label for="s_name">Name of the node</label><input id="s_name" maxlength="31"></div>
-  <div><label for="s_tx">TX power (dBm)</label><input id="s_tx" type="number" min="0" max="30"></div>
-  <div><label for="s_scope">Region for flood messages (empty = none)</label><input id="s_scope" maxlength="30" autocapitalize="none" placeholder="de"></div>
-</div>
-<button type="button" onclick="op({op: 'name', name: $('s_name').value})">Change name</button>
-<button type="button" onclick="op({op: 'tx_power', dbm: $('s_tx').value})">Change TX power</button>
-<button type="button" onclick="op({op: 'scope', name: $('s_scope').value})">Change region</button>
 </div>
 <div class="card">
 <div class="cardhead"><h2>Actions</h2></div>
@@ -61,7 +56,7 @@
 <button class="primary" onclick="saveChat()">Save</button> <span id="o_msg" class="muted"></span>
 </div>
 <script>
-let filled = false, chans = [];
+let chans = [];
 const ST = {off: 'No node address set', connecting: 'Connecting', loading: 'Loading channels and contacts', online: 'Connected', lost: 'Not reachable', displaced: 'Another network client is using the node'};
 function show(d) {
   const n = d.node, i = n.info;
@@ -75,14 +70,12 @@ function show(d) {
     document.querySelector('#ch_tab tbody').innerHTML = chans.map((c, k) => '<tr><td>' + c.slot + '</td><td style="text-align:left"><b data-noi18n>' + esc(c.name) + '</b>' + (c.public ? ' <small>' + esc(t('world-wide public channel')) + '</small>' : '') + '<div id="k' + k + '" data-noi18n style="font-family:monospace;overflow-wrap:anywhere"></div></td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" onclick="SHARE.show(chans[' + k + '].id)">' + esc(t('QR code')) + '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="showKey(' + k + ')">' + esc(t('Show key')) +
       '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="delChannel(' + k + ')">' + esc(t('Delete')) + '</button></td></tr>').join('');
   }
-  if (!filled && n.state === 'online') { filled = true; $('s_name').value = i.name || ''; $('s_tx').value = i.tx_power; $('s_tx').max = i.max_tx_power; $('s_scope').value = n.scope; }
 }
 async function poll() { if (!document.hidden) { try { show(await getJSON('/api/mesh')); } catch (e) { } } }
 async function op(d) {
   $('a_msg').textContent = $('n_msg').textContent = t(d.op === 'trace' ? 'Waiting for repeaters …' : 'Please wait …');
   const r = await postJSON('/api/node', d);
   $('a_msg').textContent = $('n_msg').textContent = t(r.data.msg || 'Error');
-  if (['name', 'scope', 'tx_power'].includes(d.op) && r.data.ok) filled = false;
   poll(); return r.data;
 }
 async function showKey(k) { const c = chans[k], r = await postJSON('/api/node', {op: 'channel_key', slot: c.slot, id: c.id}); $('k' + k).textContent = r.data.text || r.data.msg; }
@@ -94,6 +87,52 @@ async function runCli() {
   const r = await postJSON('/api/node', {op: 'cli', command: c});
   $('cli').value = ''; $('cli_out').textContent = '> ' + c.replace(/^(set\s+(?:wifi\.pwd|pin)\s).*/i, '$1****') + '\n' + (r.data.ok ? r.data.text : t(r.data.msg || 'Error'));
 }
+// Settings of the node: GET /api/node -> {groups, settings: [{key, group, name, kind, hint, value, options, risky}]}, POST /api/node {op: setting, key, value}
+const SET = {
+  list: [], radio: ['freq', 'bw', 'sf', 'cr'],
+  el(k) { return $('set_' + k); },
+  async load(text) {
+    $('s_msg').textContent = t('Please wait …');
+    const d = await getJSON('/api/node').catch(() => ({msg: 'Error'}));
+    $('s_msg').textContent = d.ok ? text || '' : t(d.msg || 'Error');
+    if (!d.ok) return false;
+    SET.list = d.settings;
+    $('s_form').innerHTML = d.groups.map((g, i) => '<h3>' + esc(t(g)) + '</h3><div class="row" style="align-items:start;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">' + d.settings.filter(s => s.group === i).map(SET.field).join('') + '</div>').join('') +
+      '<button type="submit" class="primary">' + esc(t('Save to the node')) + '</button>';
+    const p = SET.el('preset');
+    if (p) p.onchange = () => { const v = p.value.split(','); if (v.length === 4) { SET.el('freq').value = (v[0] / 1000).toFixed(3); SET.pick('bw', v[1]); SET.pick('sf', v[2]); SET.pick('cr', v[3]); } };
+    SET.radio.forEach(k => { if (SET.el(k)) SET.el(k).oninput = () => SET.pick('preset', SET.params()); });
+    return true;
+  },
+  field(s, i, all) {
+    const id = 'set_' + s.key, own = s.options.some(o => o[0] === s.value) ? '' : '<option value="' + esc(s.value) + '">' + esc(s.key === 'preset' ? t('own values') : s.key === 'max_hops' ? t('{n} hops', {n: s.value - 1}) : s.value) + '</option>';
+    const box = s.kind === 'action' ? '<button type="button" id="' + id + '" onclick="SET.action(\'' + s.key + '\')">' + esc(t(s.options[0][1])) + '</button>'
+      : s.kind === 'pick' ? '<select id="' + id + '">' + own + s.options.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === s.value ? ' selected' : '') + '>' + esc(t(o[1])) + '</option>').join('') + '</select>'
+      : '<input id="' + id + '" value="' + esc(s.value) + '" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"' + (s.key === 'pin' ? ' placeholder="' + esc(t('unchanged')) + '"' : '') + ' data-noi18n>';
+    return '<div><label for="' + id + '">' + esc(t(s.name)) + '</label>' + box + (i && all[i - 1].hint === s.hint ? '' : '<div class="hint">' + esc(t(s.hint)) + '</div>') + '</div>';
+  },
+  pick(k, v) { const e = SET.el(k); if (!e) return; if (![...e.options].some(o => o.value === String(v))) e.add(new Option(k === 'preset' ? t('own values') : v, v)); e.value = v; },
+  params() { return [Math.round(parseFloat(SET.el('freq').value.replace(',', '.')) * 1000), ...SET.radio.slice(1).map(k => SET.el(k).value)].join(','); },
+  // The four radio values go to the node together, as "preset"
+  changed() {
+    return SET.list.filter(s => s.kind !== 'action' && !SET.radio.includes(s.key)).map(s => ({key: s.key, name: s.name, risky: s.risky, old: String(s.value), value: s.key === 'preset' ? SET.params() : SET.el(s.key).value.trim()}))
+      .filter(c => c.value !== c.old);
+  },
+  async save() {
+    const todo = SET.changed();
+    if (!todo.length) { $('s_msg').textContent = t('Nothing has changed.'); return; }
+    if (todo.some(c => c.risky) && !confirm(t('Wrong radio settings cut the node off from the others. Change them?'))) return;
+    for (const c of todo) {
+      $('s_msg').textContent = t('Please wait …');
+      const r = await postJSON('/api/node', {op: 'setting', key: c.key, value: c.value});
+      if (!r.data.ok) { $('s_msg').textContent = t(c.name) + ': ' + t(r.data.msg || 'Error'); SET.el(c.key).focus(); return; }      // the inputs stay
+      SET.list.find(s => s.key === c.key).value = c.value;
+    }
+    await SET.load(t('Saved on the node')); poll();
+  },
+  async action(k) { const r = await postJSON('/api/node', {op: 'setting', key: k, value: 1}); $('s_msg').textContent = t(r.data.msg || 'Error'); },
+  async toggle() { const f = $('s_form'); if (f.hidden) f.hidden = !await SET.load(); else { f.hidden = true; $('s_msg').textContent = ''; } $('s_open').textContent = t(f.hidden ? 'Settings' : 'Close'); }
+};
 let usbOk = true;
 function showVia() {
   const usb = $('n_via').value === 'usb', on = (c, v) => document.querySelectorAll(c).forEach(e => { e.style.display = v ? '' : 'none'; });
@@ -107,7 +146,7 @@ function fill(d) {
 }
 async function save(body, el) {
   const r = await postJSON('/api/app', body);
-  if (r.ok) { fill(r.data); $(el).textContent = t('Saved – active immediately.'); filled = false; setTimeout(poll, 1500); }
+  if (r.ok) { fill(r.data); $(el).textContent = t('Saved – active immediately.'); setTimeout(poll, 1500); }
   else $(el).textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
 }
 function saveNode() { save({node: {host: $('n_host').value.trim(), port: +$('n_port').value, via: $('n_via').value}}, 'n_msg'); }

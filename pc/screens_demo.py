@@ -111,6 +111,19 @@ async def main():
     A.on_nav("node")
     await m.trace()
     shot("8_node", "node")
+    A._open_settings()
+    while A.S["set"]["busy"]:
+        await asyncio.sleep(0.05)
+    for i in range(4):
+        A.S["set"]["tab"] = i
+        shot("21_settings_%d" % i, "node")
+    for i, k in enumerate(("name", "freq", "preset", "max_hops", "clock", "bw")):
+        t = next(t for t in A.N.table(m) if t[0] == k)
+        A.S["set"].update(key=k, text=str(t[5]))
+        A.KB.reset("Save", shift=False)
+        A.KB.signs = t[3] == "num"
+        shot("22_setting_%s" % k, "node")
+    A.S["set"] = None
     shot("9_system", "system")
     m.state = "lost"
     shot("10_clock_lost", "clock")

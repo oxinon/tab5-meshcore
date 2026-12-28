@@ -49,6 +49,8 @@ class Mesh:
         self.info = {}          # name, key, tx_power, max_tx_power, freq, bw, sf, cr, firmware, build, model, version, ...
         self.battery = None     # (volt, percent)
         self.scope = ""
+        self.has_scope = False
+        self.extra = {}         # further settings, for node_settings: "add": (bits, distance), "vars": {name: value}
         self.wifi = {}
         self.channels = {}      # slot -> {"name", "key", "chat"}
         self.contacts = {}      # public key -> contact (mesh_proto.contact)
@@ -252,9 +254,7 @@ class Mesh:
         self._set("loading", "Loading channels and contacts")
         self._waiting = self._contacts_changed = False
         await self._read_self()
-        d = await self._request(P.DEVICE_QUERY, (P.DEVICE_INFO, P.ERR))
-        if d[0] == P.DEVICE_INFO:
-            self.info.update(P.device_info(d))
+        await self._read_device()
         if not ntp_clock.is_synced():           # messages need a time; the node usually has one
             d = await self._request(P.GET_TIME, (P.CURR_TIME, P.ERR))
             if d[0] == P.CURR_TIME and P._u32(d, 1) > 1767225600:
@@ -262,7 +262,9 @@ class Mesh:
         await self._heartbeat()
         await self._read_wifi()
         d = await self._request(P.GET_SCOPE, (P.FLOOD_SCOPE, P.ERR))
-        self.scope = P.scope(d) if d[0] == P.FLOOD_SCOPE else ""
+        self.has_scope = d[0] == P.FLOOD_SCOPE
+        self.scope = P.scope(d) if self.has_scope else ""
+        await self._read_extra()
         await self._load_channels()
         await self._load_contacts()
         # Only now: the node gives out each message once, without the channels they could not be assigned
@@ -304,6 +306,33 @@ class Mesh:
         if d[0] == P.SELF_INFO:
             self.info.update(P.self_info(d))
             self.changed()
+
+    async def _read_device(self):
+        d = await self._request(P.DEVICE_QUERY, (P.DEVICE_INFO, P.ERR))
+        for k in ("repeat", "path_hash"):       # older firmware does not say it
+            self.info.pop(k, None)
+        if d[0] == P.DEVICE_INFO:
+            self.info.update(P.device_info(d))
+
+    async def _read_extra(self):
+        x = {}
+        d = await self._request(P.GET_AUTO_ADD, (P.AUTO_ADD, P.ERR))
+        if d[0] == P.AUTO_ADD and len(d) >= 3:
+            x["add"] = d[1], d[2]
+        d = await self._request(P.GET_VARS, (P.CUSTOM_VARS, P.ERR))
+        if d[0] == P.CUSTOM_VARS:
+            x["vars"] = P.custom_vars(d)
+        self.extra = x
+
+    async def load_settings(self):
+        """Reads everything node_settings shows again; LinkError if the node does not answer."""
+        await self._read_self()
+        await self._read_device()
+        d = await self._request(P.GET_SCOPE, (P.FLOOD_SCOPE, P.ERR))
+        if d[0] == P.FLOOD_SCOPE:
+            self.scope = P.scope(d)
+        await self._read_extra()
+        self.changed()
 
     async def _heartbeat(self):
         d = await self._request(P.GET_BATTERY, (P.BATTERY, P.ERR))
@@ -726,8 +755,8 @@ class Mesh:
 
     async def set_tx_power(self, dbm):
         top = self.info.get("max_tx_power") or 22
-        if not 0 <= dbm <= top:
-            return False, "TX power must be between 0 and {} dBm".format(top)
+        if not -9 <= dbm <= top:
+            return False, "TX power must be between -9 and {} dBm".format(top)
         return await self._setting("TX power changed", P.set_tx_power(dbm))
 
     async def _setting(self, text, data):

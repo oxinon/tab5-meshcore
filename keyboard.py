@@ -18,7 +18,7 @@ def arrange(portrait):
 
 
 LETTERS = {"de": ("qwertzuiopü", "asdfghjklöä", "yxcvbnmß,."), "us": ("qwertyuiop", "asdfghjkl'", "zxcvbnm?,.")}
-SIGNS = ("1234567890€", "!\"$%&/()=?°", "+*#'_:;<>[]")
+SIGNS = ("1234567890€", "!\"$%&/()=.°", "+*#'_:;<>[],")
 _UPPER = {"ä": "Ä", "ö": "Ö", "ü": "Ü", "ß": "ß", ",": ";", ".": ":", "'": "\"", "?": "!"}
 
 

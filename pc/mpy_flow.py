@@ -218,6 +218,25 @@ async def main():
     for op in ('"op": "trace"', '"op": "channel_add", "name": "#neu"', '"op": "name", "name": "Küche"', '"op": "cli", "command": "ver"', '"op": "scope", "name": "de"'):
         out = await api("POST", "/api/node", ("{" + op + "}").encode())
         assert b'"ok": true' in out, out
+    # settings of the node: the list, a typed one, one of the options; numbers without floats
+    A.on_nav("node")
+    A._open_settings()
+    await until(lambda: not A.S["set"]["busy"])
+    for tab in range(4):
+        A.S["set"]["tab"] = tab
+        draw("node")
+    for t in A.N.table(m):
+        A.S["set"].update(key=t[0], text=str(t[5]))
+        draw("node")
+    A.S["set"].update(key=None, tab=0)
+    assert screens.touch("node", 300, A.SET_Y + A.SET_ROW + 20, cfg) == "full" and A.S["set"]["key"] == "position"
+    A.S["set"]["text"] = "48.137154, -11.57612"
+    assert screens.key("node", "ENTER", cfg) is True
+    await until(lambda: A.S["set"]["key"] is None)
+    assert m.info["pos"] == (48137154, -11576120), m.info["pos"]
+    assert b'"ok": true' in await api("POST", "/api/node", b'{"op": "setting", "key": "freq", "value": "869.525"}')
+    assert m.info["radio"] == (869525, 62500, 8, 8) and b'"value": "869.525"' in await api("GET", "/api/node")
+    A.on_nav("node")
     for page in ("node", "contacts"):
         draw(page)
     print(m.notes[-1][1])

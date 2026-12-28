@@ -34,9 +34,43 @@ async def flow(c, g, node, dialogs):
     await g.fill("#n_port", str(node.port))
     await g.click("button[onclick='saveNode()']")
     await g.wait_for_function("/Verbunden/.test(document.querySelector('#n_tab').textContent) && /Büro Node/.test(document.querySelector('#n_tab').textContent)", timeout=15000)
-    await g.wait_for_function("document.querySelector('#s_name').value === 'Büro Node'")
     assert "869,618 MHz" in await g.inner_text("#n_tab")
     await shot("node")
+    # settings of the node
+    await g.click("#s_open")
+    await g.wait_for_function("document.querySelector('#set_name')?.value === 'Büro Node'")
+    assert await g.input_value("#set_preset") == "869618,62500,8,8" and await g.input_value("#set_pin") == "" and await g.locator("#set_add_chat").count() == 0
+    await g.locator("#s_form").scroll_into_view_if_needed()
+    await g.evaluate("document.querySelector('#s_form').scrollIntoView()")
+    await shot("settings")
+    await g.click("#s_form button[type=submit]")
+    await g.wait_for_function("/nichts geändert/.test(document.querySelector('#s_msg').textContent)")
+    await g.select_option("#set_preset", label="Portugal 868")
+    assert await g.input_value("#set_cr") == "6"
+    await g.select_option("#set_sf", "9")
+    assert await g.evaluate("document.querySelector('#set_preset').selectedOptions[0].text") == "eigene Werte"
+    await g.fill("#set_position", "48.1, 11.5")
+    await g.select_option("#set_auto_add", "1")
+    n = len(dialogs)
+    await g.click("#s_form button[type=submit]")
+    await g.wait_for_function("document.querySelector('#set_add_chat') && /gespeichert/.test(document.querySelector('#s_msg').textContent)")
+    assert node.radio_params == [869618, 62500, 9, 6] and tuple(node.pos) == (48100000, 11500000) and node.other[0] == 1 and len(dialogs) == n + 1
+    await g.fill("#set_pin", "12")
+    await g.click("#s_form button[type=submit]")
+    await g.wait_for_function("/PIN muss 6 Ziffern/.test(document.querySelector('#s_msg').textContent)")
+    await g.fill("#set_pin", "")
+    await g.click("#set_clock")
+    await g.wait_for_function("/Uhr des Nodes gestellt/.test(document.querySelector('#s_msg').textContent)")
+    await g.select_option("#set_preset", label="EU/UK (Narrow)")
+    await g.click("#s_form button[type=submit]")
+    await g.wait_for_function("/^Auf dem Node gespeichert/.test(document.querySelector('#s_msg').textContent)")
+    assert node.radio_params == [869618, 62500, 8, 8]
+    left = re.findall(r"\b(?:the|with|which|contacts|messages|from)\b", await g.inner_text("#s_form"), re.I)
+    assert not left, left
+    await g.set_viewport_size({"width": 390, "height": 840})
+    assert await g.evaluate("document.documentElement.scrollWidth") <= 391
+    await shot("msettings")
+    await g.set_viewport_size({"width": 1300, "height": 950})
     # channel: add, show key, delete
     await g.fill("#ch_name", "#hafen")
     await g.click("button[onclick='addChannel()']")

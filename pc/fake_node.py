@@ -35,6 +35,12 @@ class FakeNode:
         self.name = "Büro Node"
         self.tx_power = 20
         self.scope = ""
+        self.radio_params = [869618, 62500, 8, 8]
+        self.other = [0, 0, 1, 0]           # manual add, telemetry, position in adverts, extra confirmations
+        self.repeat, self.path_hash = 0, 0
+        self.auto_add = [0, 0]              # bits, distance; None = older firmware
+        self.vars = {"gps": "0", "gps_interval": "0"}
+        self.pin, self.clock = 123456, None
         self.channels = {0: ("Public", PUBLIC), 1: ("#test", name_key("#test")), 7: ("Familie", b"K" * 16)}
         self.contacts = {}                  # i -> [name, type, last advert, path length, lastmod]
         self.pos = (52520000, 13405000)     # Berlin, Alexanderplatz; positions of contacts:
@@ -106,9 +112,12 @@ class FakeNode:
         if c in self.refuse:
             return [bytes([1, self.refuse[c]])]
         if c == 1:
-            return [bytes([5, 1, self.tx_power, 22]) + pubkey(20) + struct.pack("<ii", *self.pos) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + self.name.encode()]
+            manual, tele, share, acks = self.other
+            return [bytes([5, 1, self.tx_power & 255, 22]) + pubkey(20) + struct.pack("<ii", *self.pos) + bytes([acks, share, tele, manual])
+                    + struct.pack("<IIBB", *self.radio_params) + self.name.encode()]
         if c == 22:
-            return [bytes([13, self.version, 175, 40]) + bytes(4) + b"03-Dec-2026\0" + b"Heltec V4".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0") + bytes(2)]
+            return [bytes([13, self.version, 175, 40]) + bytes(4) + b"03-Dec-2026\0" + b"Heltec V4".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0")
+                    + (bytes([self.repeat, self.path_hash]) if self.version >= 10 else b"")]
         if c == 5:
             return [b"\x09" + struct.pack("<I", int(time.time()))]
         if c == 20:
@@ -188,7 +197,47 @@ class FakeNode:
             self.name = d[1:].decode()
             return [b"\0"]
         if c == 12:
-            self.tx_power = d[1]
+            self.tx_power = struct.unpack("<b", d[1:2])[0]
+            return [b"\0"]
+        if c == 11:                         # as in the firmware: without the last byte passing on is switched off
+            khz, hz, sf, cr = struct.unpack("<IIBB", d[1:11])
+            repeat = d[11] if len(d) > 11 else 0
+            if repeat and khz not in (433000, 869495, 918000) or not (150000 <= khz <= 2500000 and 7000 <= hz <= 500000 and 5 <= sf <= 12 and 5 <= cr <= 8):
+                return [b"\x01\x06"]
+            self.radio_params, self.repeat = [khz, hz, sf, cr], repeat
+            return [b"\0"]
+        if c == 14:
+            self.pos = struct.unpack("<ii", d[1:9])
+            return [b"\0"]
+        if c == 38:
+            assert len(d) == 5
+            self.other = list(d[1:5])
+            return [b"\0"]
+        if c == 61 and self.version >= 10:
+            assert d[1] == 0 and d[2] < 3
+            self.path_hash = d[2]
+            return [b"\0"]
+        if c == 58 and self.auto_add:
+            self.auto_add = list(d[1:3])
+            return [b"\0"]
+        if c == 59 and self.auto_add:
+            return [bytes([25] + self.auto_add)]
+        if c == 37:
+            self.pin = struct.unpack("<I", d[1:5])[0]
+            return [b"\0"]
+        if c == 6:
+            ts = struct.unpack("<I", d[1:5])[0]
+            if self.clock and ts < self.clock:
+                return [b"\x01\x06"]
+            self.clock = ts
+            return [b"\0"]
+        if c == 40:
+            return [b"\x15" + ",".join(k + ":" + v for k, v in self.vars.items()).encode()]
+        if c == 41:
+            k, v = d[1:].decode().split(":")
+            if k not in self.vars:
+                return [b"\x01\x06"]
+            self.vars[k] = v
             return [b"\0"]
         if c == 63:
             self.scope = d[1:32].split(b"\0")[0].decode() if len(d) > 1 else ""

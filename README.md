@@ -38,7 +38,8 @@ official one of MeshCore or M5Stack.
 - **Manage repeaters by radio:** open a repeater on the page Contacts, then "Manage". After the login with its password you get its status (battery,
   running time, noise, airtime, packets), buttons for neighbours, advert, clock and restart, and a console for all its
   [commands](https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md). The password is not stored; the repeater remembers the node.
-- **Node:** battery, radio settings, adverts, trace, restart. In the browser also: create and delete channels, name, TX power, region,
+- **Node:** battery, adverts, trace, restart. "Settings" changes the node as the MeshCore app does: name, position, radio (with presets), TX power, region,
+  contacts, telemetry, Bluetooth PIN, on the display and in the browser. In the browser also: create and delete channels,
   command line of the node (firmware 1.18 or later).
 - **Sound** for direct messages and mentions. Clock page with your logo, the state of the node and the latest messages (a tap
   opens the conversation). System page with network, login, certificate, logo and time.

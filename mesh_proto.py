@@ -26,6 +26,7 @@ CLI_MIN_VERSION = 14            # protocol version of firmware 1.18
 OK, ERR, CONTACTS_START, CONTACT, CONTACTS_END, SELF_INFO, MSG_SENT = 0, 1, 2, 3, 4, 5, 6
 DM, CHANNEL_MSG, CURR_TIME, NO_MORE, BATTERY, DEVICE_INFO = 7, 8, 9, 10, 12, 13
 DM_V3, CHANNEL_MSG_V3, CHANNEL_INFO, CHANNEL_DATA, FLOOD_SCOPE, CLI_REPLY = 16, 17, 18, 27, 28, 29
+CUSTOM_VARS, AUTO_ADD = 21, 25
 MESSAGES = (DM, CHANNEL_MSG, DM_V3, CHANNEL_MSG_V3)
 # notifications
 P_ADVERT, P_PATH, P_ACK, P_WAITING, P_TRACE, P_NEW_CONTACT, P_DELETED = 0x80, 0x81, 0x82, 0x83, 0x89, 0x8A, 0x8F
@@ -104,6 +105,8 @@ GET_BATTERY = b"\x14"
 GET_TIME = b"\x05"
 GET_MSG = b"\x0a"
 GET_SCOPE = b"\x40"
+GET_VARS = b"\x28"
+GET_AUTO_ADD = b"\x3b"
 REBOOT = b"\x13reboot"
 
 
@@ -215,7 +218,40 @@ def set_name(name):
 
 
 def set_tx_power(dbm):
-    return b"\x0c" + struct.pack("<I", dbm)
+    return b"\x0c" + struct.pack("<i", dbm)
+
+
+def set_radio(khz, hz, sf, cr, repeat=0):
+    """Without the last byte the node would switch off passing on messages."""
+    return b"\x0b" + struct.pack("<IIBBB", khz, hz, sf, cr, repeat)
+
+
+def set_position(lat, lon):
+    return b"\x0e" + struct.pack("<ii", lat, lon)
+
+
+def set_other(manual, telemetry, share_pos, acks):
+    return bytes((38, manual, telemetry, share_pos, acks))
+
+
+def set_path_hash(mode):
+    return bytes((61, 0, mode))
+
+
+def set_auto_add(bits, hops):
+    return bytes((58, bits, hops))
+
+
+def set_pin(pin):
+    return b"\x25" + struct.pack("<I", pin)
+
+
+def set_time(ts):
+    return b"\x06" + struct.pack("<I", ts)
+
+
+def set_var(name, value):
+    return b"\x29" + (name + ":" + value).encode()
 
 
 def reset_path(key_hex):
@@ -263,8 +299,26 @@ def position(d, i):
     return (lat, lon) if (lat or lon) and abs(lat) <= 90000000 and abs(lon) <= 180000000 else None
 
 
+def decimal(n, places):
+    """52520000, 6 -> "52.520000", without floats"""
+    s = str(abs(n))
+    s = "0" * (places + 1 - len(s)) + s
+    return ("-" if n < 0 else "") + s[:-places] + "." + s[-places:]
+
+
+def integer(text, places):
+    """"52.52", 6 -> 52520000; ValueError = no number"""
+    text = text.strip()
+    a, _, b = text.lstrip("+-").partition(".")
+    if len(text) - len(text.lstrip("+-")) > 1 or not a + b or not all(["0" <= c <= "9" for c in a + b]) or len(a) > 6:
+        raise ValueError
+    n = int((a or "0") + (b + "0" * places)[:places])
+    return -n if text[0] == "-" else n
+
+
 def self_info(d):
-    return {"pos": position(d, 36), "tx_power": d[2], "max_tx_power": d[3], "key": hexs(d[4:36]), "freq": _u32(d, 48) / 1000, "bw": _u32(d, 52) / 1000,
+    return {"acks": d[44], "share_pos": d[45], "telemetry": d[46], "manual": d[47], "radio": (_u32(d, 48), _u32(d, 52), d[56], d[57]),
+            "pos": position(d, 36), "tx_power": d[2] - 256 if d[2] > 127 else d[2], "max_tx_power": d[3], "key": hexs(d[4:36]), "freq": _u32(d, 48) / 1000, "bw": _u32(d, 52) / 1000,
             "sf": d[56], "cr": d[57], "name": _text(d[58:])}
 
 
@@ -272,7 +326,16 @@ def device_info(d):
     out = {"version": d[1], "max_contacts": 0, "max_channels": 0, "build": "", "model": "", "firmware": ""}
     if len(d) >= 80:
         out.update(max_contacts=d[2] * 2, max_channels=d[3], build=_text(d[8:20]), model=_text(d[20:60]), firmware=_text(d[60:80]))
+    if len(d) >= 81:                                        # from protocol version 9 and 10 on
+        out["repeat"] = 1 if d[80] else 0
+    if len(d) >= 82:
+        out["path_hash"] = d[81]
     return out
+
+
+def custom_vars(d):
+    """"gps:1,gps_interval:0" -> dict"""
+    return dict([p.split(":", 1) for p in _text(d[1:]).split(",") if ":" in p])
 
 
 def battery(d):

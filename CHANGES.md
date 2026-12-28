@@ -1,5 +1,12 @@
 # Changes
 
+## 0.11.0 (2026-12-28)
+
+- Settings of the node, as in the MeshCore app: page Node, "Settings", on the display and in the browser. Name, position, position in adverts, GPS, Bluetooth PIN,
+  clock; radio with the presets of the MeshCore app, TX power, passing on messages; region, path entries, extra confirmations, telemetry; which new contacts the node adds.
+  Only what the firmware of the node knows is shown. Radio settings ask before they are changed.
+- Keyboard on the display: full stop and comma are also on the page with the digits.
+
 ## 0.10.0 (2026-12-28)
 
 - The Tab5 can be used upright. The acceleration sensor tells how it is held, and the picture follows after about half a second. There are two positions:

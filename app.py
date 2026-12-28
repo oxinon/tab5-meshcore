@@ -17,11 +17,13 @@ import mesh
 import mesh_proto
 import mesh_store
 import mesh_text
+import node_settings
 import qr
 import repeater
 import tiles
 import usb_keyboard
 import usb_port
+from mesh_link import LinkError
 
 DEFAULT_CONFIG = {
     "node": {"host": "", "port": 5000,      # MeshCore node with WiFi companion firmware; empty = off
@@ -34,7 +36,7 @@ DEFAULT_CONFIG = {
 FREE_KEYS = ()
 SECRET_KEYS = ()
 OPEN_GET = ()
-ADMIN_GET = ("/api/repeater",)               # the console may show passwords
+ADMIN_GET = ("/api/repeater", "/api/node")  # the console may show passwords, the settings the position
 OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
 QUICK_LINKS = (("/api/mesh", "Messenger (JSON)"),)
 MAX_BODY = {}
@@ -274,6 +276,8 @@ async def _node_action(d):
         return True, "Connecting again"
     if op == "reboot":
         return await M.reboot()
+    if op == "setting":
+        return await node_settings.change(M, str(d.get("key") or ""), d.get("value"))
     if op == "name":
         return await M.set_name(str(d.get("name") or ""))
     if op == "scope":
@@ -367,6 +371,14 @@ async def route(method, route, q, body, writer, headers):
             s = M.repeaters.session(key)
             await ws.json_response(writer, {"name": M.contacts[key]["name"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
                                             "status": repeater.status_rows(s["status"]) if s["status"] else [], "log": s["log"]})
+        elif route == "/api/node":                          # settings of the node, read now
+            try:
+                if M.online:
+                    await M.load_settings()
+                ok, msg = M.online, M.text
+            except LinkError as e:
+                ok, msg = False, str(e)
+            await ws.json_response(writer, dict(node_settings.to_json(M), ok=True) if ok else {"ok": False, "msg": msg})
         elif route == "/api/app":
             await ws.json_response(writer, {"node": _node(CFG), "chat": _chat(CFG), "usb": usb_port.supported()})
         else:
