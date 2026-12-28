@@ -16,11 +16,14 @@ import hal
 import mesh_proto as P
 import mesh_store
 import ntp_clock
+import repeater
+import usb_port
 from hal import ticks_add, ticks_diff, ticks_ms
-from mesh_link import Link, LinkError, Timeout
+from mesh_link import Link, LinkError, Timeout, UsbLink
 from mesh_text import clean, contains, decode, mentions
 
 RETRY_S = (3, 6, 12, 24, 30)
+USB = "usb"                     # (USB, 0) as the target: node at the USB socket
 HEARTBEAT_S = 15
 SHORT_SESSION_S = 30            # thrown out faster than this = suspicious
 DISPLACED_S = 60
@@ -67,6 +70,7 @@ class Mesh:
         self._open = []         # own messages waiting for a confirmation: (code, chat, msg, deadline, route)
         self._trace = None
         self._last_ts = 0
+        self.repeaters = repeater.Repeaters(self)
 
     # ---- helpers ----------------------------------------------------
     @property
@@ -182,16 +186,22 @@ class Mesh:
         while True:
             host, port = self._target
             self._restart = self._wake = False
+            usb = (host, port) == (USB, 0)
+            if not usb:
+                usb_port.release()
             if not host:
                 self._set("off", "No node address set")
                 await self._pause(5)
                 continue
-            self._set("connecting", "Connecting to {}:{}".format(host, port))
-            link = Link(self._push)
+            if not usb:
+                self._set("connecting", "Connecting to {}:{}".format(host, port))
+            elif not failed:
+                self._set("connecting", "Connecting to the node at the USB socket")
+            link = (UsbLink if usb else Link)(self._push)
             try:
                 await link.open(host, port)
             except LinkError as e:
-                wait = RETRY_S[min(failed, len(RETRY_S) - 1)]
+                wait = 1 if usb else RETRY_S[min(failed, len(RETRY_S) - 1)]     # USB: notice a node that is plugged in
                 failed += 1
                 self._set("lost", "Node not reachable: {}".format(e))
                 await self._pause(wait)
@@ -374,6 +384,8 @@ class Mesh:
             self._contacts_changed = True
         elif code == P.P_DELETED:               # the node made room for a new contact
             self._forget(P.hexs(d[1:33]))
+        elif code in (P.P_LOGIN_OK, P.P_LOGIN_FAIL, P.P_STATUS):
+            self.repeaters.push(d)
         elif code == P.P_TRACE:
             t = P.trace_data(d)
             if self._trace and self._trace[0] == t[0]:
@@ -399,6 +411,9 @@ class Mesh:
             cid, kind = ch["chat"], "channel"
         else:
             c = self.contact_of("d-" + m["key"])
+            if "cli" in m and c and c["type"] == P.REPEATER:        # no message, belongs into the console
+                self.repeaters.reply(c["key"], m["cli"])
+                return
             cid, kind = "d-" + (c["key"] if c else m["key"]), "dm"
             if c is None:                       # removed contact we already have a conversation with?
                 for k in self.store.chats:
@@ -727,7 +742,7 @@ class Mesh:
             return False, str(e)
         except LinkError as e:
             return False, str(e)
-        text = "".join(ch if ch == "\n" or ord(ch) >= 32 else " " for ch in decode(d[1:])).strip()
+        text = P.lines(d[1:])
         if command.startswith("set "):          # name, radio and power may have changed
             try:
                 await self._read_self()

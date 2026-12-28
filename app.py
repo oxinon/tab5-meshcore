@@ -18,11 +18,14 @@ import mesh_proto
 import mesh_store
 import mesh_text
 import qr
+import repeater
 import tiles
 import usb_keyboard
+import usb_port
 
 DEFAULT_CONFIG = {
-    "node": {"host": "", "port": 5000},     # MeshCore node with WiFi companion firmware; empty = off
+    "node": {"host": "", "port": 5000,      # MeshCore node with WiFi companion firmware; empty = off
+             "via": "lan"},                 # lan | usb = node with USB companion firmware at the USB-A socket
     "chat": {"beep_dm": True, "beep_mention": True, "beep_channel": False,
              "names": "",                   # further names that count as a mention, separated by commas
              "days": 90,                    # older messages are deleted
@@ -31,6 +34,7 @@ DEFAULT_CONFIG = {
 FREE_KEYS = ()
 SECRET_KEYS = ()
 OPEN_GET = ()
+ADMIN_GET = ("/api/repeater",)               # the console may show passwords
 OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
 QUICK_LINKS = (("/api/mesh", "Messenger (JSON)"),)
 MAX_BODY = {}
@@ -63,9 +67,17 @@ def migrate(saved):
     pass
 
 
+def node_address(cfg):
+    """Where the node is, "" = not set"""
+    n = _node(cfg)
+    if n.get("via") == "usb":
+        return "USB socket"
+    return "{}:{}".format(n["host"], n["port"]) if n["host"] else ""
+
+
 def boot_lines(cfg):
-    host = _node(cfg)["host"]
-    return [("Node {}".format(host) if host else "No node address set - web UI, page Node", None)]
+    where = node_address(cfg)
+    return [("Node: {}".format(where) if where else "No node address set - web UI, page Node", None)]
 
 
 def _node(cfg):
@@ -99,7 +111,8 @@ def setup(cfg, save_now):
 
 def _configure():
     n, c = _node(CFG), _chat(CFG)
-    M.configure(n["host"], n["port"], [x for x in c["names"].split(",") if x.strip()], c["days"])
+    host, port = (mesh.USB, 0) if n.get("via") == "usb" else (n["host"], n["port"])
+    M.configure(host, port, [x for x in c["names"].split(",") if x.strip()], c["days"])
 
 
 async def _jobs():
@@ -176,7 +189,10 @@ def check_node(n):
         port = 0
     if not 1 <= port <= 65535:
         raise ValueError("The port must be between 1 and 65535")
-    return {"host": host, "port": port}
+    via = n.get("via", "lan")
+    if via not in ("lan", "usb"):
+        raise ValueError("node: via must be lan or usb")
+    return {"host": host, "port": port, "via": via}
 
 
 def check_chat(c, old):
@@ -288,6 +304,20 @@ async def _node_action(d):
         if key not in M.contacts:
             return False, "not found on the node"
         return await (M.remove_contact(key) if op == "contact_delete" else M.reset_path(key))
+    if op == "rep_logout":                                  # only forgotten here, the repeater keeps the node in its list
+        key = str(d.get("key") or "")
+        if M.repeaters.is_repeater(key):
+            M.repeaters.session(key).update(role="", text="")
+        return True, ""
+    if op in ("rep_login", "rep_status", "rep_cli"):        # the answer comes by radio, the browser asks for it with GET /api/repeater
+        key, R = str(d.get("key") or ""), M.repeaters
+        if not R.is_repeater(key):
+            return False, "This is not a repeater of the node"
+        if any([x["busy"] for x in R.sessions.values()]):
+            return False, "Please wait for the last answer"
+        JOBS.append(R.login(key, str(d.get("password") or "")) if op == "rep_login" else R.status(key) if op == "rep_status"
+                    else R.command(key, str(d.get("command") or "")))
+        return True, "Please wait ..."
     if op == "chat_delete":
         cid = str(d.get("id") or "")
         if not mesh_store.is_dm(cid) or cid not in M.store.chats:
@@ -329,8 +359,16 @@ async def route(method, route, q, body, writer, headers):
             found = M.contact_list(kind or None, _unquote(q.get("q") or ""))
             await ws.json_response(writer, {"total": len(found), "all": len(M.contacts), "ver": M.contacts_ver,
                                             "contacts": found[start:start + PAGE]})
+        elif route == "/api/repeater":
+            key = q.get("key") or ""
+            if not M.repeaters.is_repeater(key):
+                await ws.json_response(writer, {"ok": False, "msg": "This is not a repeater of the node"}, status=404)
+                return True
+            s = M.repeaters.session(key)
+            await ws.json_response(writer, {"name": M.contacts[key]["name"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
+                                            "status": repeater.status_rows(s["status"]) if s["status"] else [], "log": s["log"]})
         elif route == "/api/app":
-            await ws.json_response(writer, {"node": _node(CFG), "chat": _chat(CFG)})
+            await ws.json_response(writer, {"node": _node(CFG), "chat": _chat(CFG), "usb": usb_port.supported()})
         else:
             return False
         return True
@@ -403,4 +441,4 @@ async def _save(d, writer, ws):
         return
     _configure()
     _changed()
-    await ws.json_response(writer, {"ok": True, "node": _node(CFG), "chat": _chat(CFG)})
+    await ws.json_response(writer, {"ok": True, "node": _node(CFG), "chat": _chat(CFG), "usb": usb_port.supported()})

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.8.0 (2026-12-28)
+
+- Manage repeaters by radio: page Contacts, open a repeater, "Manage". Login with the password of the repeater, status (battery, running time, radio and packet
+  figures) and a console for its commands, on the display and in the browser. The password is not stored.
+- Answers of a repeater to commands no longer appear as chat messages.
+- Browser: no empty bar is left on the page after closing the window with a QR code.
+
+## 0.7.0 (2026-12-27)
+
+- Node at the USB-A socket: a MeshCore node with the companion firmware for USB can be plugged directly into the Tab5, no network needed for it.
+  Page Node in the browser, "Connected by". Needs tab5-firmware bms6. A USB keyboard cannot be used at the same time.
+
 ## 0.6.0 (2026-12-27)
 
 - New page Map (not part of the automatic change of pages): the own node and the contacts that have sent a position, on the map TopPlusOpen of the BKG. A tap shows name, route, last advert

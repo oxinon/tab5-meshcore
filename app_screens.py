@@ -18,6 +18,7 @@ import mesh_proto as P
 import mesh_store
 import ntp_clock
 import qr
+import repeater
 import scanner
 import screens
 import tiles
@@ -45,6 +46,7 @@ S = {"scan": None,                          # reading a QR code: {"what": channe
      "chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
      "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
+     "rep": None,                           # managing the open contact, a repeater: {"tab": status | console, "text", "typing"}
      "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code, "me" = own contact
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
@@ -71,7 +73,7 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None)
+    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
@@ -171,7 +173,7 @@ def draw(d, name, cfg, full=True):
     if full:
         DRAWN.clear()
     # A sub-page was opened or closed by an action: the parts are elsewhere now
-    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None)
+    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view())
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
         for i in range(4):
@@ -182,7 +184,7 @@ def draw(d, name, cfg, full=True):
     if name == "chats":
         yield from (_share(d) if S["share"] else _conversation(d, cfg) if S["chat"] else _scan(d) if S["scan"] else _new_channel(d) if S["new"] else _chats(d, cfg))
     elif name == "contacts":
-        yield from (_share(d) if S["share"] else _scan(d) if S["scan"] else _contact(d, cfg) if S["contact"] else _contacts(d, cfg))
+        yield from (_share(d) if S["share"] else _scan(d) if S["scan"] else _repeater(d, cfg) if S["rep"] else _contact(d, cfg) if S["contact"] else _contacts(d, cfg))
     elif name == "map":
         yield from _map(d)
     elif name == "node":
@@ -196,7 +198,7 @@ def touch(name, x, y, cfg):
             return _touch_share(x, y)
         return _touch_conversation(x, y) if S["chat"] else _touch_scan(x, y) if S["scan"] else _touch_new(x, y) if S["new"] else _touch_chats(x, y)
     if name == "contacts":
-        return _touch_share(x, y) if S["share"] else _touch_scan(x, y) if S["scan"] else _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
+        return _touch_share(x, y) if S["share"] else _touch_scan(x, y) if S["scan"] else _touch_repeater(x, y) if S["rep"] else _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
     if name == "map":
         return _touch_map(x, y)
     if name == "node":
@@ -1092,7 +1094,7 @@ def key(name, k):
     if name == "chats":
         return _key_conversation(k) if S["chat"] else _key_new(k) if S["new"] else _key_chats(k)
     if name == "contacts":
-        return _key_contact(k) if S["contact"] else _key_contacts(k)
+        return _key_repeater(k) if S["rep"] else _key_contact(k) if S["contact"] else _key_contacts(k)
     if name == "map":
         return _key_map(k)
     return False
@@ -1191,7 +1193,9 @@ def _key_contact(k):
     if k == "ESC" or c is None:
         S.update(contact=None, sure=None)
         return "full"
-    if k == "ENTER" and c["type"] not in (P.REPEATER, P.SENSOR):
+    if k == "ENTER" and c["type"] == P.REPEATER:
+        return _manage()
+    if k == "ENTER" and c["type"] != P.SENSOR:
         open_chat("d-" + c["key"])
         S.update(contact=None, keep=True)
         return "goto", "chats"
@@ -1345,7 +1349,10 @@ def _contact(d, cfg):
             _line(d, ("v", i), 300, TOP + 100 + i * 44, 740, v)
             yield
         can = c["type"] not in (P.REPEATER, P.SENSOR)
-        _button(d, "a0", ACTIONS[0], "Message", active=can, off=not can)
+        if c["type"] == P.REPEATER:
+            _button(d, "a0", ACTIONS[0], "Manage", active=True)
+        else:
+            _button(d, "a0", ACTIONS[0], "Message", active=can, off=not can)
         _button(d, "a1", ACTIONS[1], "Reset route", off=c["hops"] is None)
         _button(d, "a2", ACTIONS[2], "Really delete?" if _asks("contact") else "Delete", color=disp.ALERT_RED)
         yield
@@ -1361,6 +1368,8 @@ def _touch_contact(x, y):
         return "full"
     if c is None:
         return False
+    if gfx.hit(ACTIONS[0], x, y, 6) and c["type"] == P.REPEATER:
+        return _manage()
     if gfx.hit(ACTIONS[0], x, y, 6) and c["type"] not in (P.REPEATER, P.SENSOR):
         open_chat("d-" + c["key"], typing=True)
         S.update(contact=None, keep=True)
@@ -1388,9 +1397,9 @@ def _node_boxes():
 
 def _node(d, cfg):
     M = app.M
-    i, n = M.info, app._node(cfg)
+    i = M.info
     bat = "{:.2f} V, {} %".format(*M.battery) if M.battery and M.battery[1] is not None else "-"
-    left = (("Status", shown(M.text) if M.state != "lost" else "Not reachable"), ("Address", "{}:{}".format(n["host"], n["port"]) if n["host"] else "web UI, page Node"),
+    left = (("Status", shown(M.text) if M.state != "lost" else "Not reachable"), ("Address", app.node_address(cfg) or "web UI, page Node"),
             ("Name", shown(i.get("name", "-"))), ("Model", shown(i.get("model", "-"))),
             ("Firmware", i.get("firmware", "-")), ("Battery", bat), ("WiFi", shown(M.wifi.get("ssid", "-"))))
     radio = "{:g} MHz, {:g} kHz, SF{}, CR{}".format(i["freq"], i["bw"], i["sf"], i["cr"]) if i.get("freq") else "-"
@@ -1439,6 +1448,245 @@ def _touch_node(x, y):
                 _run({"advert": lambda: M.advert(False), "flood": lambda: M.advert(True), "trace": M.trace, "rescan": M.rescan}[op]())
             return True
     return False
+
+
+# ---------------------------------------------------------------------
+# Managing a repeater by radio (repeater.py): login, status, console
+# ---------------------------------------------------------------------
+R_TABS = (("status", "Status", (SIDE_X - 148, TOP + 6, 136, 54)), ("console", "Console", (SIDE_X, TOP + 6, SIDE_W, 54)))
+R_BUTTONS = (("status", "Get status"), ("neighbors", "Neighbours"), ("advert", "Advert"), ("clock sync", "Set clock"), ("reboot", "Restart"),
+             ("logout", "Log out"))
+R_LINE = 30
+
+
+def _manage():
+    s = app.M.repeaters.session(S["contact"])
+    S["rep"] = {"tab": "status", "text": "", "typing": not s["role"]}
+    S["toast"] = None
+    KB.reset("Log in" if not s["role"] else "Send", shift=False)
+    return "full"
+
+
+def _rep_view():
+    r = S["rep"]
+    return r and (r["tab"], r["typing"], bool(app.M.repeaters.session(S["contact"])["role"]))
+
+
+def _rep_state(s):
+    """-> (text, colour) of the line that says what is going on"""
+    t = _toast()
+    if t:
+        return t[0], disp.AMBER
+    if s["busy"]:
+        return "Waiting for the answer by radio ...", disp.FG_DIM
+    return shown(s["text"]), disp.UP if s["ok"] else disp.AMBER
+
+
+def _field(d, key, box, text, hint, active=True):
+    if not _new(key, (box, text, active)):
+        return
+    x, y, w, h = box
+    d.round_rect(x, y, x + w, y + h, 12, disp.ACCENT if active else disp.BUTTON)
+    d.round_rect(x + 2, y + 2, x + w - 2, y + h - 2, 10, disp.BLACK)
+    t = tail(d, shown(text), "small", w - 60)
+    put(d, t or hint, x + 20, y + 15, disp.FG if t else disp.FG_DIM)
+    if active:
+        d.rect(x + 22 + (width(d, t + "." if t.endswith(" ") else t) if t else -8), y + 14, 2, 30, disp.ACCENT, fill=True)
+
+
+def _rep_keyboard(d):
+    yield from KB.draw(d, KB_Y, DRAWN)
+    if KB.pressed is not None:
+        KB.pressed = None
+        _refresh(150)
+
+
+def _repeater(d, cfg):
+    M, r = app.M, S["rep"]
+    c = M.contacts.get(S["contact"])
+    _button(d, "back", BACK, "Back")
+    _line(d, "title", 160, TOP + 20, 640, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
+    yield
+    if c is None:
+        return
+    s = M.repeaters.session(c["key"])
+    busy = bool(s["busy"]) or not M.online
+    text, color = _rep_state(s) if M.online else (shown(M.text), disp.AMBER)
+    if not s["role"]:
+        n = r["text"]
+        _field(d, "r_pw", N_FIELD, "*" * (len(n) - 1) + n[-1:], "Password of the repeater")
+        _button(d, "r_ok", N_CREATE, "Log in", active=not busy, off=busy)
+        yield
+        for i, t in enumerate(("Password of the administrator, or of a guest who may only see the status. It is not stored.",
+                               "Logged in here before? Then leave it empty, the repeater remembers this node.")):
+            _line(d, ("r_h", i), 24, TOP + 146 + i * 36, W - 48, t, disp.FG_DIM)
+        _line(d, "r_t", 24, TOP + 240, W - 48, text, color)
+        yield
+        yield from _rep_keyboard(d)
+        return
+    admin = s["role"] == "admin"
+    for tab, label, box in R_TABS:
+        _button(d, ("r_tab", tab), box, label, active=r["tab"] == tab, off=tab == "console" and not admin)
+    yield
+    if r["tab"] == "status":
+        rows = repeater.status_rows(s["status"]) if s["status"] else []
+        for i in range(12):
+            x, y = 40 + i // 6 * 620, TOP + 84 + i % 6 * 44
+            k, v = rows[i] if i < len(rows) else ("As of", _when(s["at"], cfg)) if rows else ("No status yet" if i == 0 else "", "")
+            _line(d, ("r_k", i), x, y, 220, k, disp.FG_DIM)
+            _line(d, ("r_v", i), x + 226, y, 384, v)
+            yield
+        _line(d, "r_t", 40, 490, 1200, text, color)
+        for i, box in enumerate(_node_boxes()):
+            op, label = R_BUTTONS[i]
+            if op == "reboot" and _asks("rep reboot"):
+                label = "Really restart?"
+            _button(d, ("r_b", i), box, label, off=op != "logout" and (busy or not admin and op != "status"),
+                    color=disp.ALERT_RED if op == "reboot" and admin and not busy else None)
+            yield
+        return
+    y = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 6
+    n = (y - 40 - AREA_Y) // R_LINE
+    out = []
+    for _ts, kind, t in reversed(s["log"]):                     # only as many as fit
+        part = []
+        for t in t.split("\n"):
+            part += wrap(d, shown(t), "small", W - 90)
+        out = [((kind + " " if kind != "<" and not i else "   ") + p, kind) for i, p in enumerate(part)] + out
+        if len(out) >= n:
+            break
+        yield
+    out = out[-n:] or [("Type a command, for example  ver  or  get radio", "!")]
+    for i in range(n):
+        t, kind = out[i] if i < len(out) else ("", "<")
+        _line(d, ("r_l", i), 24, AREA_Y + 4 + i * R_LINE, W - 48, t, {">": disp.ACCENT, "!": disp.FG_DIM}.get(kind, disp.FG))
+        yield
+    _line(d, "r_t", 24, y - 32, W - 48, text, color)
+    _field(d, "r_cmd", (16, y, SIDE_X - 28, BTN_H), r["text"], "Command", r["typing"] or bool(usb_keyboard.STATE["device"]))
+    ready = bool(r["text"].strip()) and not busy
+    _button(d, "r_send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
+    yield
+    if r["typing"]:
+        yield from _rep_keyboard(d)
+
+
+def _rep_send():
+    """Log in or send the command, whatever the page is showing."""
+    M, r, key = app.M, S["rep"], S["contact"]
+    R = M.repeaters
+    s = R.session(key)
+    if s["busy"] or not M.online:
+        return
+    S["toast"] = None
+    text = r["text"]
+    if not s["role"]:
+        async def login():
+            if (await R.login(key, text))[0]:
+                if S["rep"] is r:                               # still on this page
+                    r.update(text="", typing=False)
+                    KB.reset("Send", shift=False)
+                await R.status(key)
+        app.JOBS.append(login())
+    elif text.strip():
+        if repeater.risky(text) and not _sure("rep " + text):
+            S["toast"] = ("This can cut off the repeater. Send again to confirm.", False, hal.ticks_add(hal.ticks_ms(), CONFIRM_MS))
+            return
+        r["text"] = ""
+        app.JOBS.append(R.command(key, text))
+
+
+def _rep_close():
+    S.update(rep=None, sure=None, toast=None)
+    return "full"
+
+
+def _rep_edit(text):
+    r = S["rep"]
+    r["text"] = text[:160 if app.M.repeaters.session(S["contact"])["role"] else repeater.MAX_PASSWORD]
+
+
+def _touch_repeater(x, y):
+    M, r, key = app.M, S["rep"], S["contact"]
+    R = M.repeaters
+    if gfx.hit(BACK, x, y, 6) or key not in M.contacts:
+        return _rep_close()
+    s = R.session(key)
+    if not s["role"] or r["tab"] == "console" and r["typing"]:
+        if y >= KB_Y:
+            k = KB.touch(x, y, KB_Y)
+            if k == "CLOSE":
+                if not s["role"]:
+                    return _rep_close()
+                r["typing"] = False
+                return "full"
+            if k == "DONE":
+                _rep_send()
+            elif k:
+                _rep_edit(KB.apply(k, r["text"]))
+            return True
+    if not s["role"]:
+        if gfx.hit(N_CREATE, x, y, 6):
+            _rep_send()
+            return True
+        return False
+    for tab, _label, box in R_TABS:
+        if gfx.hit(box, x, y, 4) and (tab == "status" or s["role"] == "admin"):
+            r["tab"] = tab
+            return "full"
+    if r["tab"] == "console":
+        fy = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 6
+        if gfx.hit((SIDE_X, fy, SIDE_W, BTN_H), x, y, 6):
+            _rep_send()
+            return True
+        if gfx.hit((16, fy, SIDE_X - 28, BTN_H), x, y, 4) and not r["typing"]:
+            r["typing"] = True
+            KB.reset("Send", shift=False)
+            return "full"
+        return False
+    for i, box in enumerate(_node_boxes()):
+        if not gfx.hit(box, x, y, 4):
+            continue
+        op = R_BUTTONS[i][0]
+        if op == "logout":
+            s.update(role="", text="")
+            r.update(text="", typing=True)
+            KB.reset("Log in", shift=False)
+            return "full"
+        if s["busy"] or not M.online or op != "status" and s["role"] != "admin":
+            return False
+        if op == "status":
+            app.JOBS.append(R.status(key))
+        elif op != "reboot" or _sure("rep reboot"):
+            app.JOBS.append(R.command(key, op))
+            if op == "neighbors":
+                r.update(tab="console", typing=False)
+                return "full"
+        return True
+    return False
+
+
+def _key_repeater(k):
+    r = S["rep"]
+    role = app.M.repeaters.session(S["contact"])["role"]
+    if k == "ESC":
+        if role and r["typing"] and r["tab"] == "console":
+            r["typing"] = False
+            return "full"
+        return _rep_close()
+    if k == "TAB" and role == "admin":
+        r["tab"] = "status" if r["tab"] == "console" else "console"
+        return "full"
+    if role and r["tab"] == "status":
+        return False
+    if k == "ENTER":
+        _rep_send()
+        return True
+    text = _edit(k, r["text"])
+    if text is None:
+        return False
+    _rep_edit(text)
+    KB.shift = False
+    return True
 
 
 # ---------------------------------------------------------------------

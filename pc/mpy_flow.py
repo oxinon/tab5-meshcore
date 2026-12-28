@@ -139,6 +139,26 @@ async def main():
     await until(lambda: A.S["contact"])
     draw("contacts")
     assert m.contacts[P.hexs(key)]["name"] == "Jürgen" and (await m.remove_contact(P.hexs(key)))[0]
+    rep = next(k for k, c in m.contacts.items() if c["name"] == "RP-Turm")
+    A.on_nav("contacts")
+    A.S["contact"] = rep
+    draw("contacts")
+    A._manage()
+    draw("contacts")
+    for k in "geheim":
+        assert screens.key("contacts", k, cfg) is True
+    draw("contacts")
+    assert screens.key("contacts", "ENTER", cfg) is True
+    await until(lambda: m.repeaters.session(rep)["status"])
+    draw("contacts")
+    assert screens.key("contacts", "TAB", cfg) == "full"
+    await until(lambda: not m.repeaters.session(rep)["busy"])
+    for k in "neighbors":
+        screens.key("contacts", k, cfg)
+    screens.key("contacts", "ENTER", cfg)
+    await until(lambda: "Alice: 2 min ago" in str(m.repeaters.session(rep)["log"]))
+    draw("contacts")
+    assert b'"role": "admin"' in await api("GET", "/api/repeater?key=" + rep)
     A.on_nav("contacts")
     A.S["share"] = "me"
     draw("contacts")

@@ -1,6 +1,6 @@
 """
-TCP connection to the MeshCore node: sends one command at a time and hands over what the node reports by itself.
-Never blocks: the socket is polled, everything else runs in between.
+Connection to the MeshCore node over the network (Link) or at the USB-A socket (UsbLink): sends one command at a time and
+hands over what the node reports by itself. Never blocks: the connection is polled, everything else runs in between.
 """
 
 import asyncio
@@ -11,10 +11,12 @@ import hal
 import httpc
 import mesh_proto as P
 import ntp_clock
+import usb_port
 from hal import ticks_add, ticks_diff, ticks_ms
 
 CONNECT_MS = 10000
 ANSWER_MS = 5000
+USB_WAIT_MS = 4000               # for the keyboard to let go of the socket, and for a device
 
 
 class LinkError(Exception):
@@ -26,10 +28,13 @@ class Timeout(LinkError):
 
 
 class Link:
+    lan = True
+
     def __init__(self, on_push):
         """on_push(frame): notifications (first byte from 0x80) and received messages"""
         self.on_push = on_push
         self.sock = None
+        self._poller = None
         self.closed_by_node = False
         self._lock = asyncio.Lock()
         self._want = None               # codes that finish the command in flight
@@ -66,7 +71,29 @@ class Link:
         except BaseException:           # LinkError and cancelling
             s.close()
             raise
+        self._poller = select.poll()
+        self._poller.register(s, select.POLLIN)
         self.sock = s
+
+    def _read(self):
+        """-> data, None if there is nothing, b"" at the end of the connection"""
+        for item in self._poller.poll(0):
+            if item[1] & (select.POLLIN | httpc._POLLERR | httpc._POLLHUP):
+                try:
+                    return self.sock.recv(1024)
+                except OSError as e:
+                    if e.args[0] not in httpc._EAGAIN:
+                        return b""
+        return None
+
+    def _write(self, buf):
+        """-> number of bytes taken; OSError if the connection is gone"""
+        try:
+            return self.sock.send(buf) or 0
+        except OSError as e:
+            if e.args[0] not in httpc._EAGAIN:
+                raise
+        return 0
 
     def close(self):
         s, self.sock = self.sock, None
@@ -80,23 +107,14 @@ class Link:
         """Task: reads until the connection ends."""
         s = self.sock
         parser = P.Parser()
-        poller = select.poll()
-        poller.register(s, select.POLLIN)
         while self.sock is s:
-            data = None
-            for item in poller.poll(0):
-                if item[1] & (select.POLLIN | httpc._POLLERR | httpc._POLLHUP):
-                    try:
-                        data = s.recv(1024)
-                    except OSError as e:
-                        if e.args[0] not in httpc._EAGAIN:
-                            data = b""
+            data = self._read()
             if data is None:
                 await hal.sleep_ms(15)
                 continue
             if not data:
                 if self.sock is s:
-                    self.closed_by_node = True
+                    self.closed_by_node = self.lan          # with USB nobody else can have taken the node
                     self.close()
                 return
             for frame in parser.feed(data):
@@ -105,7 +123,8 @@ class Link:
 
     def _dispatch(self, frame):
         code = frame[0]
-        httpc.LAST_OK[0] = ticks_ms()                       # sign of life for lan_guard
+        if self.lan:
+            httpc.LAST_OK[0] = ticks_ms()                   # sign of life for lan_guard
         if code < 0x80:
             self._last = ticks_ms()
         # Messages are handed over even if nobody waits for them (late answer): the node gives them out only once
@@ -146,12 +165,10 @@ class Link:
             if self.sock is None:
                 raise LinkError("connection lost")
             try:
-                n = self.sock.send(buf) or 0
-            except OSError as e:
-                if e.args[0] not in httpc._EAGAIN:
-                    self.close()
-                    raise LinkError("connection lost")
-                n = 0
+                n = self._write(buf)
+            except OSError:
+                self.close()
+                raise LinkError("connection lost")
             buf = buf[n:]
             if buf:
                 if ticks_diff(deadline, ticks_ms()) <= 0:
@@ -162,3 +179,52 @@ class Link:
         """Command without an answer (restart)."""
         async with self._lock:
             await self._send(data)
+
+
+class UsbLink(Link):
+    """Node with the companion firmware for USB at the USB-A socket: the same frames as over TCP."""
+    lan = False
+
+    async def open(self, host="", port=0, timeout_ms=USB_WAIT_MS):
+        if not usb_port.supported():
+            raise LinkError("the Tab5 needs firmware bms6 or later for a node at the USB socket")
+        deadline = ticks_add(ticks_ms(), timeout_ms)
+        try:
+            while True:
+                try:
+                    s = usb_port.open_serial()
+                    break
+                except OSError as e:
+                    if ticks_diff(deadline, ticks_ms()) <= 0:
+                        raise LinkError("USB socket: {}".format(e))
+                await hal.sleep_ms(50)
+            deadline = ticks_add(ticks_ms(), timeout_ms)
+            while not s.session():
+                if ticks_diff(deadline, ticks_ms()) <= 0:
+                    i = s.info()
+                    if i["vid"] and not i["supported"]:
+                        raise LinkError("the USB device is not a node")
+                    raise LinkError("USB error {}".format(i["error"]) if i["vid"] else "nothing found at the USB socket")
+                await hal.sleep_ms(50)
+            while s.read(4096):                 # leftovers of an earlier connection, messages of the start
+                pass
+            self._session = s.session()
+        except OSError as e:                    # the driver has given up
+            usb_port.release()
+            raise LinkError("USB socket: {}".format(e))
+        self.sock = s
+
+    def _read(self):
+        try:
+            data = self.sock.read(1024)
+            return data or (None if self.sock.session() == self._session else b"")
+        except OSError:
+            return b""
+
+    def _write(self, buf):
+        if self.sock.session() != self._session:
+            raise OSError("unplugged")
+        return self.sock.write(buf)
+
+    def close(self):
+        self.sock = None                        # the socket itself stays open, see usb_port.py

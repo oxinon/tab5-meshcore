@@ -8,13 +8,14 @@ const SHARE = {
     if (!SHARE.box) {
       SHARE.box = document.createElement('dialog');
       SHARE.box.className = 'card';
+      SHARE.box.addEventListener('close', e => { e.target.remove(); if (SHARE.box === e.target) SHARE.box = null; });     // Esc
       SHARE.box.style.cssText = 'margin:auto;width:min(94vw,440px);max-height:94vh;overflow:auto;color:var(--text)';
       (document.querySelector('.wrap') || document.body).appendChild(SHARE.box);
     }
     SHARE.box.innerHTML = html;
     if (!SHARE.box.open) SHARE.box.showModal();
   },
-  close() { SHARE.box.close(); SHARE.box.innerHTML = ''; },
+  close() { if (SHARE.box) { SHARE.box.close(); SHARE.box.remove(); SHARE.box = null; } },     // removed: .card would keep it visible
 
   // after(id) is called when the channel exists
   create(after) {

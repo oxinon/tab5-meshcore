@@ -37,6 +37,9 @@ class FakeNode:
         self.pos = (52520000, 13405000)     # Berlin, Alexanderplatz; positions of contacts:
         self.places = {0: (52530000, 13380000), 2: (52508300, 13335300), 3: (52400000, 13060000), 4: (52455000, 13573000)}
         self.keys = {}                      # i -> public key of contacts that were added
+        self.password, self.remembers = "geheim", False         # of the repeaters
+        self.radio_time = 0.1               # seconds until a repeater answers
+        self.remote = []                    # commands that reached a repeater
         self.queue = []                     # messages the node has kept
         self.ack_after = 0.15               # seconds until a direct message is confirmed, None = never
         self.echo = False
@@ -125,6 +128,8 @@ class FakeNode:
                         self.contacts[i][3] = 255
                     return [b"\0"]
             return [b"\x01\x02"]
+        if c in (26, 27) or c == 2 and d[1] == 1:
+            return self.repeater(c, d)
         if c == 2:
             text = d[13:].decode()
             self.sent.append(("dm", d[7:13], text))
@@ -172,6 +177,31 @@ class FakeNode:
             asyncio.get_running_loop().call_later(0.05, self.kick)
             return []
         return [b"\x01\x01"]
+
+    def repeater(self, c, d):
+        """Login, status and commands at a repeater. As in the firmware: silence for a wrong password or without a login."""
+        key = d[7:13] if c == 2 else d[1:7]
+        if not any(self.key(i)[:6] == key for i in self.contacts):
+            return [b"\x01\x02"]
+        later = asyncio.get_running_loop().call_later
+        if c == 26:
+            pw = d[33:].decode()
+            if pw == self.password or not pw and self.remembers:
+                self.remembers = True
+                later(self.radio_time, self.push, b"\x85\x01" + key + bytes(4) + b"\x03\x02")
+            elif pw == "gast":
+                later(self.radio_time, self.push, b"\x85\x00" + key + bytes(4) + b"\x00\x02")
+        elif c == 27:
+            st = struct.pack("<HHhhIIIIIIIIHhHHII", 4012, 0, -112, -87, 48211, 20877, 5400, 1036800, 19000, 1877, 40110, 8101, 0, 26, 312, 9120, 16000, 14)
+            later(self.radio_time, self.push, b"\x87\0" + key + st + bytes(4))
+        elif self.remembers:
+            cmd = d[13:].decode()
+            self.remote.append(cmd)
+            text = {"ver": "v1.19.0 (Build: 03-Dec-2026)", "clock": "14:05 - 27/12/2026 UTC", "get radio": "> 869.618,62.5,8,8", "advert": "OK - Advert sent",
+                    "neighbors": "A0{}:120:38\nDEADBEEF:45:-10".format(self.key(0)[1:4].hex().upper())}.get(cmd, "OK" if cmd.startswith("set ") else "Unknown command")
+            if cmd != "reboot":
+                later(self.radio_time, self.incoming, b"\x10\x14\0\0" + key + b"\xff\x01" + struct.pack("<I", int(time.time())) + text.encode())
+        return [b"\x06\x00" + d[1:5] + struct.pack("<I", 900)]
 
     async def _client(self, reader, writer):
         self.connections += 1

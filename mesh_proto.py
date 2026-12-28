@@ -24,6 +24,7 @@ DM_V3, CHANNEL_MSG_V3, CHANNEL_INFO, CHANNEL_DATA, FLOOD_SCOPE, CLI_REPLY = 16, 
 MESSAGES = (DM, CHANNEL_MSG, DM_V3, CHANNEL_MSG_V3)
 # notifications
 P_ADVERT, P_PATH, P_ACK, P_WAITING, P_TRACE, P_NEW_CONTACT, P_DELETED = 0x80, 0x81, 0x82, 0x83, 0x89, 0x8A, 0x8F
+P_LOGIN_OK, P_LOGIN_FAIL, P_STATUS = 0x85, 0x86, 0x87         # answers of a repeater
 
 CHAT, REPEATER, ROOM, SENSOR = 1, 2, 3, 4
 TYPES = {CHAT: "Chat", REPEATER: "Repeater", ROOM: "Room", SENSOR: "Sensor"}
@@ -180,6 +181,20 @@ def send_dm(key_hex, text, ts, attempt=0):
     return bytes((2, 0, attempt)) + struct.pack("<I", ts) + unhex(key_hex[:12]) + text.encode()
 
 
+def login(key_hex, password):
+    """Login at a repeater by radio"""
+    return b"\x1a" + unhex(key_hex) + password.encode()
+
+
+def status_request(key_hex):
+    return b"\x1b" + unhex(key_hex)
+
+
+def send_command(key_hex, text):
+    """Command line of a repeater; the node puts in the time itself"""
+    return bytes((2, 1, 0)) + bytes(4) + unhex(key_hex[:12]) + text.encode()
+
+
 def send_channel(idx, text, ts):
     return bytes((3, 0, idx)) + struct.pack("<I", ts) + text.encode()
 
@@ -298,6 +313,32 @@ def message(d):
         out["author"] = hexs(d[i:i + 4])
         i += 4
     out["text"] = clean(decode(d[i:]))
+    if kind == 1 and "key" in out:                           # answer of a repeater to a command: may have several lines
+        out["cli"] = lines(d[i:])
+    return out
+
+
+def lines(raw):
+    return "".join([ch if ch == "\n" or ord(ch) >= 32 else " " for ch in decode(raw)]).strip()
+
+
+def login_role(d):
+    """P_LOGIN_OK -> admin | read | guest. Old repeaters do not say it: try as administrator."""
+    if d[1] & 1 or len(d) < 13:
+        return "admin"
+    return "read" if d[12] & 3 else "guest"
+
+
+def repeater_status(d):
+    """P_STATUS (struct RepeaterStats of the firmware) -> dict, None = too short. Older versions send less at the end."""
+    d = bytes(d[8:])
+    if len(d) < 48:
+        return None
+    v = struct.unpack("<HHhhIIIIIIIIHhHHII", d[:56] + bytes(max(0, 56 - len(d))))
+    k = ("battery", "queue", "noise", "rssi", "recv", "sent", "air", "uptime", "sent_flood", "sent_direct", "recv_flood", "recv_direct", "events", "snr",
+         "dup_direct", "dup_flood", "rx_air", "rx_errors")
+    out = {k[i]: v[i] for i in range(len(k))}
+    out["snr"] /= 4
     return out
 
 

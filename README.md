@@ -12,7 +12,8 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 (Pictures from the simulated node, all names are made up.)
 
 The Tab5 has no LoRa radio of its own. It talks to a [MeshCore](https://github.com/meshcore-dev/MeshCore) node with the **WiFi companion
-firmware** (used with a Heltec V4) over TCP, port 5000, with the same protocol as the MeshCore apps. This is a private project, not an
+firmware** (used with a Heltec V4) over TCP, port 5000, or with the **USB companion firmware** at the USB-A socket, with the same protocol
+as the MeshCore apps. This is a private project, not an
 official one of MeshCore or M5Stack.
 
 ## What it can do
@@ -33,6 +34,9 @@ official one of MeshCore or M5Stack.
   [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html).
   It is loaded from the internet while the page Map is open, so the server of the BKG sees which area is shown. Nothing else is sent.
 - **Contacts:** search, filter by type, start a conversation, reset the route, delete.
+- **Manage repeaters by radio:** open a repeater on the page Contacts, then "Manage". After the login with its password you get its status (battery,
+  running time, noise, airtime, packets), buttons for neighbours, advert, clock and restart, and a console for all its
+  [commands](https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md). The password is not stored; the repeater remembers the node.
 - **Node:** battery, radio settings, adverts, trace, restart. In the browser also: create and delete channels, name, TX power, region,
   command line of the node (firmware 1.18 or later).
 - **Sound** for direct messages and mentions. Clock page with your logo, the state of the node and the latest messages (a tap
@@ -65,6 +69,12 @@ Node in the browser, together with that of the on-screen keyboard.
 
 In a conversation and in the search for contacts simply start typing.
 
+## Node at the USB socket
+
+A node with the companion firmware for USB can be plugged directly into the USB-A socket of the Tab5, with a data cable and without a USB hub.
+On the page Node in the browser set "Connected by" to the USB-A socket. This needs [tab5-firmware](https://github.com/oxinon/tab5-firmware)
+bms6 or later. The Tab5 supplies the node with power. The socket serves either the node or a keyboard, not both.
+
 ## Firmware
 
 The Tab5 needs the firmware from **[oxinon/tab5-firmware](https://github.com/oxinon/tab5-firmware)**: UIFlow2 2.5.6 from M5Stack with a few
@@ -83,7 +93,7 @@ The original UIFlow2 firmware has not been tried with this program.
 3. The display shows the web address and the initial password (user `admin`) on startup. Without a known network the Tab5 opens the WiFi
    `Tab5-MeshCore`, the web interface is then at `https://192.168.4.1/`. The default
    password of this WiFi is `tab5mesh12345`. It is public, so change it on the page System.
-4. In the web interface enter your WiFi, and the address of the node on the page Node.
+4. In the web interface enter your WiFi, and on the page Node the address of the node, or that it is at the USB socket.
 
 The browser warns about the certificate, because the Tab5 made it itself.
 

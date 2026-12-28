@@ -2,10 +2,13 @@
 <div class="card">
 <div class="cardhead"><h2>Connection</h2></div>
 <div class="row">
-  <div><label for="n_host">Address of the node</label><input id="n_host" maxlength="80" placeholder="192.168.1.50" autocapitalize="none" spellcheck="false" data-noi18n></div>
-  <div><label for="n_port">Port</label><input id="n_port" type="number" min="1" max="65535" value="5000"></div>
+  <div><label for="n_via">Connected by</label><select id="n_via" onchange="showVia()"><option value="lan">Network (WiFi firmware)</option><option value="usb">USB-A socket of the Tab5 (USB firmware)</option></select></div>
+  <div class="v_lan"><label for="n_host">Address of the node</label><input id="n_host" maxlength="80" placeholder="192.168.1.50" autocapitalize="none" spellcheck="false" data-noi18n></div>
+  <div class="v_lan"><label for="n_port">Port</label><input id="n_port" type="number" min="1" max="65535" value="5000"></div>
 </div>
-<div class="hint">MeshCore node with the companion firmware for WiFi, port 5000. It serves only one network client at a time: close the chat on the PC. The phone app over Bluetooth works in parallel.</div>
+<div class="hint v_usb">MeshCore node with the companion firmware for USB, plugged directly into the USB-A socket, without a USB hub. A USB keyboard cannot be used at the same time. The Tab5 supplies the node with power.</div>
+<div class="hint v_old" style="color:var(--serious)">The firmware of this Tab5 is too old for a node at the USB socket, it needs bms6 or later.</div>
+<div class="hint v_lan">MeshCore node with the companion firmware for WiFi, port 5000. It serves only one network client at a time: close the chat on the PC. The phone app over Bluetooth works in parallel.</div>
 <button class="primary" onclick="saveNode()">Save</button> <button type="button" onclick="op({op: 'reconnect'})">Reconnect</button> <span id="n_msg" class="muted"></span>
 <div class="res" style="overflow-x:auto"><table class="data" id="n_tab"><tbody></tbody></table></div>
 </div>
@@ -91,7 +94,13 @@ async function runCli() {
   const r = await postJSON('/api/node', {op: 'cli', command: c});
   $('cli').value = ''; $('cli_out').textContent = '> ' + c.replace(/^(set\s+(?:wifi\.pwd|pin)\s).*/i, '$1****') + '\n' + (r.data.ok ? r.data.text : t(r.data.msg || 'Error'));
 }
+let usbOk = true;
+function showVia() {
+  const usb = $('n_via').value === 'usb', on = (c, v) => document.querySelectorAll(c).forEach(e => { e.style.display = v ? '' : 'none'; });
+  on('.v_lan', !usb); on('.v_usb', usb); on('.v_old', usb && !usbOk);
+}
 function fill(d) {
+  usbOk = d.usb; $('n_via').value = d.node.via || 'lan'; showVia();
   $('n_host').value = d.node.host; $('n_port').value = d.node.port;
   $('o_dm').checked = d.chat.beep_dm; $('o_me').checked = d.chat.beep_mention; $('o_ch').checked = d.chat.beep_channel;
   $('o_names').value = d.chat.names; $('o_days').value = d.chat.days; $('o_layout').value = d.chat.layout;
@@ -101,7 +110,7 @@ async function save(body, el) {
   if (r.ok) { fill(r.data); $(el).textContent = t('Saved – active immediately.'); filled = false; setTimeout(poll, 1500); }
   else $(el).textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
 }
-function saveNode() { save({node: {host: $('n_host').value.trim(), port: +$('n_port').value}}, 'n_msg'); }
+function saveNode() { save({node: {host: $('n_host').value.trim(), port: +$('n_port').value, via: $('n_via').value}}, 'n_msg'); }
 function saveChat() { save({chat: {beep_dm: $('o_dm').checked, beep_mention: $('o_me').checked, beep_channel: $('o_ch').checked, names: $('o_names').value, days: +$('o_days').value, layout: $('o_layout').value}}, 'o_msg'); }
 (async () => { try { fill(await getJSON('/api/app')); } catch (e) { } poll(); setInterval(poll, 3000); })();
 headerLoop();

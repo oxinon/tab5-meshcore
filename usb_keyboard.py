@@ -9,11 +9,8 @@ repetition are done here. Nothing happens if the firmware has no USB host (PC, o
 import asyncio
 
 import hal
-
-try:
-    import usbhost
-except ImportError:
-    usbhost = None
+import usb_port
+from usb_port import usbhost
 
 POLL_MS = 15
 DELAY_MS, REPEAT_MS = 450, 45       # a key held down
@@ -169,11 +166,16 @@ async def task():
     await hal.sleep_ms(START_MS)
     wait = 5
     while True:
+        if usb_port.NODE[0]:
+            STATE.update(device="", text="off, the node uses the socket")
+            await hal.sleep_ms(500)
+            continue
         host = None
         try:
             host = usbhost.HIDHost()
+            STATE["text"] = "not connected"
             dropped = 0
-            while True:
+            while not usb_port.NODE[0]:
                 now = hal.ticks_ms()
                 e = host.read()
                 while e is not None:
@@ -195,5 +197,9 @@ async def task():
                 host.deinit()
         except Exception as e:
             print("USB keyboard:", repr(e))
+        if usb_port.NODE[0]:
+            DECODER.release()
+            wait = 5
+            continue
         await hal.sleep_ms(wait * 1000)
         wait = min(300, wait * 4)

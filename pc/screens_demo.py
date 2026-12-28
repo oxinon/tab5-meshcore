@@ -81,6 +81,18 @@ async def main():
     A.S["share"] = None
     A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"].startswith("J"))
     shot("7_contact", "contacts")
+    rep = A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"] == "RP-Turm")
+    shot("17_repeater", "contacts")
+    A._manage()
+    A.S["rep"]["text"] = "geheim"
+    shot("18_rep_login", "contacts")
+    for job in (m.repeaters.login(rep, "geheim"), m.repeaters.status(rep), m.repeaters.command(rep, "get radio"), m.repeaters.command(rep, "neighbors")):
+        assert (await job)[0]
+    A.S["rep"].update(text="", typing=False)
+    shot("19_rep_status", "contacts")
+    A.S["rep"].update(tab="console", text="set tx 2", typing=True)
+    shot("20_rep_console", "contacts")
+    A.on_nav("contacts")
     if os.environ.get("M5_MAP"):               # loads real tiles from the internet
         import tiles
         A.on_nav("map")
