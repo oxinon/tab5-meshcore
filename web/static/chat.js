@@ -61,7 +61,7 @@ const MC = {
     $('m_name').textContent = d.name;
     $('m_del').hidden = !id.startsWith('d-') || !d.messages.length;
     $('m_qr').hidden = $('m_cdel').hidden = id.startsWith('d-');
-    $('m_text').disabled = !!d.blocked; $('m_text').placeholder = d.blocked ? trServer(d.blocked) : t('Message');
+    $('m_text').disabled = !!d.blocked; $('m_text').placeholder = d.blocked ? trServer(d.blocked) : t(d.place ? 'Message, your position is added' : 'Message');
     MC.show(bottom); MC.count();
     const c = MC.chats.find(x => x.id === id);
     if (d.messages.length && (!c || c.unread) && !document.hidden) postJSON('/api/read', {id: id});

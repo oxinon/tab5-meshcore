@@ -32,6 +32,8 @@ official one of MeshCore or M5Stack.
 - **Delete a channel:** button "Delete" next to "QR code" in the channel; its key and its messages are gone then.
 - **Share and add contacts:** on the page Contacts, "My QR" shows your own contact as a QR code, and "+ Contact" adds somebody else's with the
   camera. In the browser a contact is added with its link.
+- **Own position by GPS:** switch on "GPS receiver" in the settings of the node, if it has one. The marker on the map then follows it. "Position in adverts" shares it
+  with every advert. "Position in messages" adds it to the text of direct messages or of all messages, like "(52.52000, 13.40500)", off at first.
 - **Map:** your node and all contacts that send a position. A tap on a marker shows name, route and distance, a tap on the map moves there.
   The map is [TopPlusOpen](https://gdz.bkg.bund.de/index.php/default/wms-topplusopen-wms-topplus-open.html) of the BKG, © BKG (2026),
   [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html).

@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
     "chat": {"beep_dm": True, "beep_mention": True, "beep_channel": False,
              "names": "",                   # further names that count as a mention, separated by commas
              "days": 90,                    # older messages are deleted
+             "position": 0,                 # own position in messages: 0 no, 1 direct messages, 2 all
              "layout": "de"},               # keyboard on the display and at the USB socket: de | us
 }
 FREE_KEYS = ()
@@ -113,6 +114,7 @@ def setup(cfg, save_now):
     M = mesh.Mesh(config_store.path("messages.jsonl"))
     M.on_change = _changed
     M.on_alert = _alert
+    M.on_setting = lambda v: store({"chat": {"position": v}})
     _configure()
 
 
@@ -120,7 +122,7 @@ def _configure():
     n, c = _node(CFG), _chat(CFG)
     via = n.get("via")
     host, port = (mesh.USB, 0) if via == "usb" else (mesh.BT, (n["bt_type"], n["bt_addr"], n["bt_pin"])) if via == "bt" else (n["host"], n["port"])
-    M.configure(host, port, [x for x in c["names"].split(",") if x.strip()], c["days"])
+    M.configure(host, port, [x for x in c["names"].split(",") if x.strip()], c["days"], c.get("position", 0))
 
 
 async def _jobs():
@@ -256,6 +258,10 @@ def check_chat(c, old):
         if not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 365:
             raise ValueError("Messages can be kept for 1 to 365 days")
         out["days"] = d
+    if "position" in c:
+        if c["position"] not in (0, 1, 2) or isinstance(c["position"], bool):
+            raise ValueError("position: 0, 1 or 2 expected")
+        out["position"] = c["position"]
     if "layout" in c:
         if c["layout"] not in LAYOUTS:
             raise ValueError("unknown keyboard")
@@ -409,7 +415,7 @@ async def route(method, route, q, body, writer, headers):
         elif route == "/api/chat":
             cid, before = q.get("id") or "", _num(q, "before")
             msgs = [m for m in (M.store.chats.get(cid) or {}).get("msgs", ()) if not before or m["id"] < before]
-            await ws.json_response(writer, {"id": cid, "name": M.chat_name(cid), "blocked": M.can_write(cid), "max": M.max_bytes(cid),
+            await ws.json_response(writer, {"id": cid, "name": M.chat_name(cid), "blocked": M.can_write(cid), "max": M.max_bytes(cid), "place": bool(M.place(cid)),
                                             "more": len(msgs) > PAGE, "messages": msgs[-PAGE:]})
         elif route == "/api/contacts":
             kind, start = mesh.FAV if q.get("type") == mesh.FAV else _num(q, "type"), _num(q, "from")

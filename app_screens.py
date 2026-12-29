@@ -294,6 +294,7 @@ def _field(d, key, box, text, hint, active=True, count=None):
     if not old or old[1] != active:
         d.round_frame(x, y, x + w, y + h, 12, disp.ACCENT if active else disp.FG_FAINT)
     t = tail(d, shown(text), "small", w - (60 if count is None else 120))
+    hint = fit(d, hint, "small", w - (60 if count is None else 120))
     end = right = x + w - 16
     if count is not None:
         end = right - width(d, str(count), "tiny")
@@ -828,7 +829,7 @@ def _input(d, cid):
     text = DRAFTS.get(cid, "")
     left = M.max_bytes(cid) - len(text.encode())
     usb = bool(usb_keyboard.STATE["device"]) and not why
-    hint = shown(why) if why else "Tap here to write"
+    hint = shown(why) if why else "Write, with your position" if M.place(cid) else "Tap here to write"
     focus = S["typing"] or usb
     _field(d, "field", (16, y, SIDE_X - 28, BTN_H), text, "" if focus else hint, focus, left)
     yield
@@ -2634,7 +2635,7 @@ def _map(d):
     source = tiles.SOURCE.format(ntp_clock.local_time({})[0][0])
     if PORTRAIT:
         _line(d, "m_info", 16, TOP + M_H + 6, W - 32, _map_info())
-        _line(d, "m_source", 16, TOP + M_H + 40, W - 32, "", right=source)
+        _line(d, "m_source", 16, TOP + M_H + 40, W - 32, "" if VIEW["sel"] else _own_place(), right=source)
     else:
         _line(d, "m_info", 16, NAV_Y - 36, M_W - 16, _map_info(), right=source)
 
@@ -2719,11 +2720,21 @@ def _map_info():
                 parts.append("{:.1f} km".format(dist) if dist < 20 else "{} km".format(int(dist + 0.5)))
             return ",  ".join(parts)
         if VIEW["sel"] == M.info.get("key"):
-            return shown(M.info["name"]) + ",  this node"
+            return ",  ".join([x for x in (shown(M.info["name"]), "this node", _own_place()) if x])
     if tiles.STATE["error"]:
         return "Map not loaded: " + tiles.STATE["error"]
     n = _POS["n"]
-    return "{} of {} contacts have sent a position".format(n, len(M.contacts)) if n else "No contact has sent a position yet"
+    text = "{} of {} contacts have sent a position".format(n, len(M.contacts)) if n else "No contact has sent a position yet"
+    own = "" if PORTRAIT else _own_place()      # upright it has a line of its own
+    return "{} of {} contacts with position,  {}".format(n, len(M.contacts), own) if own else text
+
+
+def _own_place():
+    """Where the own position on the map comes from"""
+    M = app.M
+    if not M.online:
+        return ""
+    return {"fix": "own position by GPS", "search": "GPS is searching"}.get(M.gps) or ("" if M.info.get("pos") else "own position unknown")
 
 
 def _touch_map(x, y):

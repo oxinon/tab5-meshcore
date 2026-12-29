@@ -1,5 +1,11 @@
 # Changes
 
+## 0.16.0 (2026-12-29)
+
+- GPS receiver of the node: while it is switched on, the own position is read every 15 seconds and moves on the map. Before, it was only read when connecting.
+- The page Map says whether the own position comes from GPS, or whether the receiver is still searching.
+- New setting "Position in messages" (page Node, "Settings"): off, direct messages or all messages. The position is added to the text, off at first.
+
 ## 0.15.1 (2026-12-29)
 
 - Typing on the display: the input line no longer lights up in the colour of its frame with every key, and the keys do not go dark when they change.

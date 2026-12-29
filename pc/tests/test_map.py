@@ -181,7 +181,7 @@ def test_page_without_positions(loaded):  # noqa: F811
     for c in m.contacts.values():
         c["pos"] = None
     A.on_nav("map")
-    assert "No contact has sent a position yet" in render("map", cfg) and A.VIEW["z"] is None
+    assert any(t.startswith("0 of 5 contacts with position") for t in render("map", cfg)) and A.VIEW["z"] is None
     assert tap("map", cfg, A.M_BTN[2]) is False
     m.info["pos"] = BERLIN
     render("map", cfg, False)

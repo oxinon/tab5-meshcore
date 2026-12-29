@@ -33,7 +33,8 @@ TABLE = (
     ("name", 0, "Name", "text", "Others see this name. At most 31 characters, umlauts count twice."),
     ("position", 0, "Position", "text", "Latitude, longitude, for example 52.5200, 13.4050. Empty = no position."),
     ("share_pos", 0, "Position in adverts", "pick", "Everybody who receives an advert can see the position."),
-    ("gps", 0, "GPS receiver", "pick", "The receiver of the node, needs more power."),
+    ("pos_msg", 0, "Position in messages", "pick", "Added to the text of what you write. In a channel or a room everybody there can read it."),
+    ("gps", 0, "GPS receiver", "pick", "The receiver of the node, needs more power. Then the position comes from the satellites."),
     ("pin", 0, "Bluetooth PIN", "num", "6 digits, for pairing with the phone app. 0 = chosen by the node. Counts after a restart of the node."),
     ("clock", 0, "Clock of the node", "action", "Sets the clock of the node to the time of the Tab5."),
     ("preset", 1, "Preset", "pick", T_RADIO),
@@ -65,6 +66,7 @@ OPTIONS = {
     "path_hash": ((0, "1 byte"), (1, "2 bytes"), (2, "3 bytes")),
     "auto_add": ((0, "All"), (1, "Selected types")),
     "max_hops": ((0, "Any"), (1, "Direct only"), (2, "1 hop")) + tuple([n + 1, "{} hops".format(n)] for n in (2, 3, 4, 5, 6, 8, 10)),
+    "pos_msg": ((0, "Off"), (1, "Direct messages"), (2, "All messages")),
     "clock": ((1, "Set clock"),),
     "tele_base": WHO, "tele_loc": WHO, "tele_env": WHO,
 }
@@ -86,6 +88,8 @@ def value(m, key):
         return m.scope if m.has_scope else None
     if key == "position":
         return "{}, {}".format(P.decimal(i["pos"][0], 6), P.decimal(i["pos"][1], 6)) if i.get("pos") else "" if i else None
+    if key == "pos_msg":                                    # kept on the Tab5, the node does not know it
+        return m.pos_msg if i else None
     if key in ("share_pos", "acks"):
         v = i.get(key)
         return None if v is None else 1 if v else 0
@@ -206,6 +210,10 @@ async def _change(m, key, v):
         v = int(v)
         if v not in [o[0] for o in options(key)]:
             raise ValueError
+    if key == "pos_msg":
+        why = m.on_setting(v) if m.on_setting else ""
+        m.pos_msg = m.pos_msg if why else v
+        return not why, why or "Saved on the Tab5"
     if key == "gps":
         return await m._do(ok, P.set_var("gps", str(v)))
     if key == "path_hash":

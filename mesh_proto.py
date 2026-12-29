@@ -472,6 +472,9 @@ def repeater_status(d):
     return out
 
 
+LPP_GPS = 136                   # measured value: latitude and longitude in 1/10000 degree, altitude in cm
+
+
 def _s8(b):
     return b - 256 if b > 127 else b
 
@@ -510,8 +513,9 @@ LPP = {0: ("Digital input", 1, 1, 0, 1, 0, ""), 1: ("Digital output", 1, 1, 0, 1
        134: ("Rotation", 2, 3, 1, 100, 2, "\u00b0/s"), 135: ("Colour", 1, 3, 0, 1, 0, ""), 136: ("Position", 3, 3, 1, 10000, 4, ""), 142: ("Switch", 1, 1, 0, 1, 0, "")}
 
 
-def telemetry(data):
-    """-> [(name, value with its unit, channel)]; stops at the first type it does not know, because its length is unknown."""
+def telemetry(data, raw=None):
+    """-> [(name, value with its unit, channel)]; stops at the first type it does not know, because its length is unknown.
+    raw: dict that gets the numbers as they came, type -> list"""
     out, i = [], 0
     while i + 2 < len(data) and data[i]:                        # channel 0 = end
         t = LPP.get(data[i + 1])
@@ -525,7 +529,9 @@ def telemetry(data):
             for b in data[p:p + size]:
                 v = v << 8 | b
             nums.append(v - (1 << size * 8) if signed and v >> size * 8 - 1 else v)
-        if data[i + 1] == 136:
+        if raw is not None:
+            raw[data[i + 1]] = nums
+        if data[i + 1] == LPP_GPS:
             text = "{:.4f}, {:.4f}, {:.0f} m".format(nums[0] / 10000, nums[1] / 10000, nums[2] / 100)
         else:
             text = " / ".join([("{:." + str(places) + "f}").format(n / div) if places else str(n) for n in nums]) + (" " + unit if unit else "")

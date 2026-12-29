@@ -39,7 +39,9 @@ class FakeNode:
         self.other = [0, 0, 1, 0]           # manual add, telemetry, position in adverts, extra confirmations
         self.repeat, self.path_hash = 0, 0
         self.auto_add = [0, 0]              # bits, distance; None = older firmware
-        self.vars = {"gps": "0", "gps_interval": "0"}
+        self.vars = {"gps": "0"}
+        self.sky = None                     # what the GPS receiver finds: (latitude, longitude, altitude in cm), None = no satellites
+        self.altitude = 0
         self.pin, self.clock = 123456, None
         self.channels = {0: ("Public", PUBLIC), 1: ("#test", name_key("#test")), 7: ("Familie", b"K" * 16)}
         self.contacts = {}                  # i -> [name, type, last advert, path length, lastmod]
@@ -116,6 +118,8 @@ class FakeNode:
         c = d[0]
         if c in self.refuse:
             return [bytes([1, self.refuse[c]])]
+        if c in (1, 39) and self.vars.get("gps") == "1" and self.sky:
+            self.pos, self.altitude = self.sky[:2], self.sky[2]
         if c == 1:
             manual, tele, share, acks = self.other
             return [bytes([5, 1, self.tx_power & 255, 22]) + pubkey(20) + struct.pack("<ii", *self.pos) + bytes([acks, share, tele, manual])
@@ -180,6 +184,8 @@ class FakeNode:
         if c == 39:                         # measured values: Cayenne LPP
             values = b"\x01\x74\x01\x8e" + b"\x01\x67\xff\xe7"
             if len(d) == 4:
+                if self.vars.get("gps") == "1":     # without satellites: the stored position, altitude 0
+                    values += b"\x01\x88" + b"".join(v.to_bytes(3, "big", signed=True) for v in (self.pos[0] // 100, self.pos[1] // 100, self.altitude))
                 self.push(b"\x8b\0" + pubkey(20)[:6] + values)
                 return []
             i = next((i for i in self.contacts if self.key(i) == d[4:36]), None)

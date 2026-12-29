@@ -38,6 +38,7 @@ TREND = 360                     # values, 12 hours
 NEAR_MS = 10000                 # the answers to a search come with random delays
 NOTES = 30
 USB_SILENT = 2                  # connections over USB without any answer, then the node gets its power switched off and on
+MOVED = 100                     # millionths of a degree, about 10 m: GPS always wavers, less does not count as a new position
 ECHO_S = 60                     # so long repeaters are counted that pass on an own message
 
 
@@ -83,6 +84,9 @@ class Mesh:
         self._trace = None
         self._last_ts = 0
         self.repeaters = repeater.Repeaters(self)
+        self.pos_msg = 0        # own position in messages: 0 no, 1 direct messages, 2 all
+        self.on_setting = None  # f(pos_msg) -> "" or the reason why it could not be saved
+        self._fix = False       # the GPS receiver of the node has found its position
         self.full = False       # the node could not add a new contact
         self.stats = {}         # statistics of the radio, see mesh_proto.stats; "tele": measured values of the node
         self.trend = []         # [noise floor, airtime in percent] or None, every STATS_S seconds
@@ -177,11 +181,30 @@ class Mesh:
         out.sort(key=lambda c: (not self.is_fav(c), -c["seen"]))
         return out
 
-    def max_bytes(self, chat_id):
-        """In channels the firmware puts "<name>: " in front and cuts off whatever is too long."""
+    def max_bytes(self, chat_id, again=False):
+        """In channels the firmware puts "<name>: " in front and cuts off whatever is too long. The own position needs room too."""
+        n = P.MAX_TEXT - (0 if again else len(self.place(chat_id)))
         if mesh_store.is_dm(chat_id):
-            return P.MAX_TEXT
-        return P.MAX_TEXT - len((self.info.get("name", "") + ": ").encode())
+            return n
+        return n - len((self.info.get("name", "") + ": ").encode())
+
+    @property
+    def gps(self):
+        """None = the node has no receiver | off | search | fix"""
+        v = (self.extra.get("vars") or {}).get("gps")
+        return None if v is None else "off" if v == "0" else "fix" if self._fix else "search"
+
+    def place(self, chat_id):
+        """What is added to a message in this chat: " (52.52000, 13.40500)" or "". MeshCore has no field for it, only adverts have one.
+        While the receiver is searching, the node still reports an old position: that one is not sent."""
+        pos = self.info.get("pos")
+        if not self.pos_msg or not pos or self.gps == "search":
+            return ""
+        if self.pos_msg == 1:                   # a room is read by many: no direct message
+            c = self.contact_of(chat_id) if mesh_store.is_dm(chat_id) else None
+            if c is None or c["type"] != P.CHAT:
+                return ""
+        return " ({}, {})".format(P.decimal(pos[0], 6)[:-1], P.decimal(pos[1], 6)[:-1])
 
     def can_write(self, chat_id):
         """-> "" or the reason why nothing can be written here"""
@@ -198,8 +221,8 @@ class Mesh:
         return ""
 
     # ---- connection -------------------------------------------------
-    def configure(self, host, port, names=(), days=90):
-        self.names, self.days = tuple(names), days
+    def configure(self, host, port, names=(), days=90, pos_msg=0):
+        self.names, self.days, self.pos_msg = tuple(names), days, pos_msg
         if (host, port) != self._target:
             self._target = (host, port)
             self.reconnect()
@@ -285,7 +308,7 @@ class Mesh:
     async def _session(self, link):
         """Everything on an established connection; returns the reason when it is over."""
         self._set("loading", "Loading channels and contacts")
-        self._waiting = self._contacts_changed = False
+        self._waiting = self._contacts_changed = self._fix = False
         await self._read_self()
         await self._read_device()
         if not ntp_clock.is_synced():           # messages need a time; the node usually has one
@@ -300,6 +323,7 @@ class Mesh:
         await self._read_extra()
         await self._load_channels()
         await self._load_contacts()
+        await self._read_gps()
         # Only now: the node gives out each message once, without the channels they could not be assigned
         self._buffered = True
         try:
@@ -328,6 +352,7 @@ class Mesh:
                     await self._heartbeat()
                 except Timeout:
                     await self._heartbeat()     # second try, then the connection counts as dead
+                await self._read_gps()
             if stats_ok and (stat is None or ticks_diff(now, stat) >= STATS_S * 1000):
                 stat = now
                 stats_ok = await self.read_stats()
@@ -345,6 +370,21 @@ class Mesh:
         if d[0] == P.SELF_INFO:
             self.info.update(P.self_info(d))
             self.changed()
+
+    async def _read_gps(self):
+        """The node only tells its position when asked. With the receiver switched on it is asked again and again."""
+        if self.gps in (None, "off"):
+            self._fix = False
+            return
+        d = await self._request(P.APP_START, (P.SELF_INFO, P.ERR))
+        new, old = P.self_info(d)["pos"] if d[0] == P.SELF_INFO else None, self.info.get("pos")
+        if new and new != old:
+            found, self._fix = self._fix, True  # it only changes by itself if the receiver has found it
+            if not old or not found or abs(new[0] - old[0]) > MOVED or abs(new[1] - old[1]) > MOVED:
+                self.info["pos"] = new
+                self.changed()
+        if self.link:                           # the altitude is in the measured values, see _push
+            await self.link.push_out(P.OWN_TELEMETRY)
 
     async def _read_device(self):
         d = await self._request(P.DEVICE_QUERY, (P.DEVICE_INFO, P.ERR))
@@ -507,8 +547,13 @@ class Mesh:
         elif code == P.P_CONTROL:
             self._answered(P.found(d))
         elif code == P.P_TELEMETRY and P.hexs(d[2:8]) == self.info.get("key", "")[:12]:
-            self.stats["tele"] = P.telemetry(d[8:])
-            self.changed()
+            raw = {}
+            tele = P.telemetry(d[8:], raw)
+            # without satellites the node reports the stored position, but no altitude
+            fix = self._fix or P.LPP_GPS in raw and raw[P.LPP_GPS][2] != 0
+            if tele != self.stats.get("tele") or fix != self._fix:
+                self.stats["tele"], self._fix = tele, fix
+                self.changed()
         elif code in (P.P_LOGIN_OK, P.P_LOGIN_FAIL, P.P_STATUS, P.P_TELEMETRY):
             self.repeaters.push(d)
         elif code == P.P_TRACE:
@@ -660,15 +705,18 @@ class Mesh:
             return False, str(e)
         return True, text
 
-    async def send(self, chat_id, text):
+    async def send(self, chat_id, text, again=False):
+        """again: the text is that of an earlier message, with the position of that time"""
         text = clean(text)
         if not text:
             return False, "The message is empty"
         why = self.can_write(chat_id)
         if why:
             return False, why
-        if len(text.encode()) > self.max_bytes(chat_id):
+        if len(text.encode()) > self.max_bytes(chat_id, again):
             return False, "The message is too long"
+        if not again:
+            text += self.place(chat_id)
         dm = mesh_store.is_dm(chat_id)
         ts = self._stamp()
         if dm:
@@ -708,7 +756,7 @@ class Mesh:
         if why:
             return False, why
         self.store.remove(chat_id, m)
-        return await self.send(chat_id, m["text"])
+        return await self.send(chat_id, m["text"], True)
 
     def read(self, chat_id):
         if self.store.mark_read(chat_id):
