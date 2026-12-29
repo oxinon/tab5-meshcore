@@ -742,26 +742,12 @@ def _color_variant():
 
 
 async def _wifi_scan(writer):
-    import network
-    sta = network.WLAN(network.STA_IF)
-    was_active = sta.active()
+    import wifi_manager
     try:
-        sta.active(True)
-        seen = {}
-        for n in sta.scan():
-            ssid = n[0].decode() if n[0] else ""
-            if ssid and (ssid not in seen or n[3] > seen[ssid]):
-                seen[ssid] = n[3]
-        res = sorted([{"ssid": k, "rssi": v} for k, v in seen.items()], key=lambda x: -x["rssi"])
-        await json_response(writer, {"ok": True, "networks": res})
-    except Exception as e:
+        nets = await wifi_manager.scan()
+        await json_response(writer, {"ok": True, "networks": [{"ssid": n, "rssi": r, "open": free} for n, r, free in nets]})
+    except OSError as e:
         await json_response(writer, {"ok": False, "msg": str(e), "networks": []})
-    finally:
-        if not was_active:
-            try:
-                sta.active(False)
-            except Exception:
-                pass
 
 
 # ---------------------------------------------------------------------

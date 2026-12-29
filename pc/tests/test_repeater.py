@@ -106,7 +106,7 @@ def test_pages(loaded):                                                         
 def test_api(loaded):                                                                       # noqa: F811
     cfg, m = loaded
     st, d = api("GET", "/api/repeater?key=" + KEY)
-    assert st == 200 and d["role"] == "" and d["status"] == [] and api("GET", "/api/repeater?key=" + dm(0)[2:])[0] == 404
+    assert st == 200 and d["role"] == "" and d["status"] == [] and api("GET", "/api/repeater?key=" + "ab" * 32)[0] == 404
     assert "/api/repeater" in app.ADMIN_GET
     assert api("POST", "/api/node", {"op": "rep_login", "key": KEY, "password": "x"})[1]["ok"] and len(app.JOBS) == 1
     app.JOBS.pop().close()

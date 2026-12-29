@@ -8,6 +8,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
 | ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
 | ![Settings of the node](docs/settings.png) | ![Display lock with keypad](docs/lock.png) |
+| ![Radio of the node with its history](docs/radio.png) | ![WiFi on the display](docs/wifi.png) |
 | ![Map](docs/map.png) | ![Upright: clock page and conversation](docs/upright.png) |
 
 (Pictures from the simulated node, all names are made up.)
@@ -35,10 +36,21 @@ official one of MeshCore or M5Stack.
   The map is [TopPlusOpen](https://gdz.bkg.bund.de/index.php/default/wms-topplusopen-wms-topplus-open.html) of the BKG, © BKG (2026),
   [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html).
   It is loaded from the internet while the page Map is open, so the server of the BKG sees which area is shown. Nothing else is sent.
-- **Contacts:** search, filter by type, start a conversation, reset the route, delete.
-- **Manage repeaters by radio:** open a repeater on the page Contacts, then "Manage". After the login with its password you get its status (battery,
+- **Contacts:** search, filter by type, start a conversation, reset the route, delete. A note appears when the list of the node is full.
+- **Favourites:** open a contact, then "Favourite". They have a star and come first in the contacts and among the direct messages. The node keeps the mark, so
+  the MeshCore app sees it too, and a favourite never has to make room for a new contact.
+- **Measured values** (telemetry) of sensors, repeaters and people: battery, temperature, position and so on, asked for by radio with "Values". People have to
+  allow it in the settings of their node; log in to repeaters, rooms and sensors first.
+- **The way of a message:** the repeaters on the way to a contact by name, and drawn on the map. The node only knows the first byte or bytes of their keys:
+  a "?" means that several repeaters fit, a yellow line leaves out one without a known position.
+- **Rooms:** log in with the password of the room, then read and write as in a conversation. Whoever may only read is told so.
+- **Manage repeaters by radio** (rooms and sensors too): open a repeater on the page Contacts, then "Manage". After the login with its password you get its status (battery,
   running time, noise, airtime, packets), buttons for neighbours, advert, clock and restart, and a console for all its
   [commands](https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md). The password is not stored; the repeater remembers the node.
+- **Radio:** page Node, "Radio": noise floor, airtime, packets and errors of your own node, with the history of the last 12 hours, and a search for
+  repeaters, rooms and sensors in direct reach with the signal in both directions.
+- **WiFi on the display:** page System, "WiFi": search for networks, tap one, enter its password. The new network is only saved when the connection stands,
+  otherwise the Tab5 goes back to the old one.
 - **Node:** battery, adverts, trace, restart. "Settings" changes the node as the MeshCore app does: name, position, radio (with presets), TX power, region,
   contacts, telemetry, Bluetooth PIN, on the display and in the browser. In the browser also: create and delete channels,
   command line of the node (firmware 1.18 or later).
@@ -113,7 +125,7 @@ The original UIFlow2 firmware has not been tried with this program.
 3. The display shows the web address and the initial password (user `admin`) on startup. Without a known network the Tab5 opens the WiFi
    `Tab5-MeshCore`, the web interface is then at `https://192.168.4.1/`. The default
    password of this WiFi is `tab5mesh12345`. It is public, so change it on the page System.
-4. In the web interface enter your WiFi, and on the page Node the address of the node, or that it is at the USB socket or connected over Bluetooth.
+4. Choose your WiFi on the display (page System, "WiFi") or in the web interface, and there on the page Node the address of the node, or that it is at the USB socket or connected over Bluetooth.
 
 The browser warns about the certificate, because the Tab5 made it itself.
 

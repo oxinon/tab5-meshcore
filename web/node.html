@@ -1,4 +1,4 @@
-<!-- Page (app.PAGES "NODE"): connection, channels, settings of the node. GET /api/mesh, /api/app; POST /api/app {node, chat}, /api/node {op}. -->
+<!-- Page (app.PAGES "NODE"): connection, channels, settings of the node. GET /api/mesh, /api/app; POST /api/app {node, chat}, /api/node {op}, GET /api/radio. -->
 <div class="card">
 <div class="cardhead"><h2>Connection</h2></div>
 <div class="row">
@@ -36,6 +36,16 @@
 <button type="button" onclick="addChannel()">Add channel</button>
 </div>
 <div class="card">
+<div class="cardhead"><h2>Radio</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="f_tab"><tbody></tbody></table></div>
+<div class="row"><div><h3>Noise floor (dBm)</h3><canvas id="f_noise" style="width:100%;height:190px"></canvas></div><div><h3>Channel in use (%)</h3><canvas id="f_busy" style="width:100%;height:190px"></canvas></div></div>
+<div class="hint">The last 12 hours, since the start of the Tab5. The lower the noise floor, the better weak nodes are heard.</div>
+<h3>Repeaters nearby</h3>
+<p><button type="button" id="f_find" onclick="near()">Search nearby</button> <span id="f_msg" class="muted" role="status"></span></p>
+<div class="res" style="overflow-x:auto"><table class="data" id="f_near"><tbody></tbody></table></div>
+<div class="hint">Repeaters, rooms and sensors that hear this node directly, with the signal in both directions. A repeater answers at most four times in two minutes.</div>
+</div>
+<div class="card">
 <div class="cardhead"><h2>Actions</h2></div>
 <button type="button" onclick="op({op: 'advert'})">Advert to neighbours</button>
 <button type="button" onclick="op({op: 'advert', flood: true})">Advert to the network</button>
@@ -65,10 +75,12 @@ let chans = [];
 const ST = {off: 'No node address set', connecting: 'Connecting', loading: 'Loading channels and contacts', online: 'Connected', lost: 'Not reachable', displaced: 'Another network client is using the node'};
 function show(d) {
   const n = d.node, i = n.info;
+  if (online !== null && online !== n.state) radio();
+  online = n.state;
   const rows = [['Status', t(ST[n.state]) + (n.state === 'lost' ? ' – ' + trServer(n.text) : '')], ['Name', i.name], ['Model', i.model], ['Firmware', [i.firmware, i.build].filter(Boolean).join(', ')],
     ['Battery', n.battery ? fmt(n.battery[0], 2) + ' V' + (n.battery[1] == null ? '' : ', ' + n.battery[1] + ' %') : ''],
     ['Radio', i.freq ? fmt(i.freq, 3) + ' MHz, ' + fmt(i.bw, 1) + ' kHz, SF' + i.sf + ', CR' + i.cr : ''], ['TX power', i.tx_power == null ? '' : t('{n} of {m} dBm', {n: i.tx_power, m: i.max_tx_power})],
-    ['Region', n.scope || t('none')], ['Contacts', i.max_contacts ? n.contacts + ' / ' + i.max_contacts : n.contacts], ['WiFi', [n.wifi.ssid, n.wifi.ip].filter(Boolean).join(', ')], ['Public key', i.key], ['Saving', n.store_error ? trServer(n.store_error) : '']];
+    ['Region', n.scope || t('none')], ['Contacts', (i.max_contacts ? n.contacts + ' / ' + i.max_contacts : n.contacts) + (n.full ? ' – ' + t('full') : '')], ['WiFi', [n.wifi.ssid, n.wifi.ip].filter(Boolean).join(', ')], ['Public key', i.key], ['Saving', n.store_error ? trServer(n.store_error) : '']];
   document.querySelector('#n_tab tbody').innerHTML = rows.filter(r => r[1] || r[1] === 0).map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left;overflow-wrap:anywhere" data-noi18n>' + esc(r[1]) + '</td></tr>').join('');
   if (JSON.stringify(chans) !== JSON.stringify(n.channels)) {
     chans = n.channels;
@@ -77,6 +89,30 @@ function show(d) {
   }
 }
 async function poll() { if (!document.hidden) { try { show(await getJSON('/api/mesh')); } catch (e) { } } }
+// Radio: statistics every 30 s, while a search is running every second
+const TYPES = {1: 'Chat', 2: 'Repeater', 3: 'Room', 4: 'Sensor'};
+let radioTimer = null, online = null;
+const line = (...c) => '<tr>' + c.map(x => '<td style="text-align:left" data-noi18n>' + x + '</td>').join('') + '</tr>';
+async function radio() {
+  clearTimeout(radioTimer);
+  let busy = false, wait = 30000;
+  if (!document.hidden) try {
+    const d = await getJSON('/api/radio'), n = d.near; busy = n.busy;
+    if (d.online && !d.rows.length) wait = 5000;            // just connected, not read yet
+    const rows = d.rows.concat(d.tele.map(v => [t(v[0]) + (v[2] > 1 ? ' (' + v[2] + ')' : ''), v[1]]));
+    document.querySelector('#f_tab tbody').innerHTML = rows.length ? rows.map(r => line(esc(t(r[0])), esc(r[1]))).join('') : line(esc(t(d.online ? 'Not supported by this firmware' : 'The node is not connected')));
+    [['f_noise', 0, {dec: 0, minSpan: 6}], ['f_busy', 1, {min: 0}]].forEach(x => trendChart(x[0], [{color: cv('--accent'), vals: d.trend.map(v => v && v[x[1]])}], d.every, 43200, x[2]));
+    $('f_find').disabled = busy || !d.online;
+    if (busy || n.at) $('f_msg').textContent = busy ? t('Searching …') : n.list.length ? t('{n} found', {n: n.list.length}) : t('Nobody has answered.');
+    document.querySelector('#f_near tbody').innerHTML = n.list.map(x => line('<b>' + esc(x[1]) + '</b>', esc(t(TYPES[x[2]] || '?')), esc(x[4]) + ' dBm', 'SNR ' + esc(t('{a} here, {b} there', {a: fmt(x[3], 1), b: fmt(x[5], 1)})),
+      '<a class="btn btn-sm" href="/contacts?open=' + esc(x[0]) + '">' + esc(t('Details')) + '</a>')).join('');
+  } catch (e) { }
+  radioTimer = setTimeout(radio, busy ? 1000 : wait);
+}
+async function near() {
+  const r = await postJSON('/api/node', {op: 'near'});
+  if (r.data.ok) { $('f_msg').textContent = t('Searching …'); radio(); } else $('f_msg').textContent = trServer(r.data.msg || 'Error');
+}
 async function op(d) {
   $('a_msg').textContent = $('n_msg').textContent = t(d.op === 'trace' ? 'Waiting for repeaters …' : 'Please wait …');
   const r = await postJSON('/api/node', d);
@@ -179,6 +215,6 @@ function saveNode() {
   save({node}, 'n_msg');
 }
 function saveChat() { save({chat: {beep_dm: $('o_dm').checked, beep_mention: $('o_me').checked, beep_channel: $('o_ch').checked, names: $('o_names').value, days: +$('o_days').value, layout: $('o_layout').value}}, 'o_msg'); }
-(async () => { try { fill(await getJSON('/api/app')); } catch (e) { } poll(); setInterval(poll, 3000); })();
+(async () => { try { fill(await getJSON('/api/app')); } catch (e) { } poll(); radio(); setInterval(poll, 3000); })();
 headerLoop();
 </script>

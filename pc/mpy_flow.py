@@ -27,6 +27,8 @@ import mesh_store
 import mesh_text
 import ntp_clock
 import scanner
+import wifi_manager
+import wifi_page
 import tiles
 import screens
 import fake_camera
@@ -177,6 +179,95 @@ async def turned(m):
     print("turned ok")
 
 
+class Chip:
+    """WiFi for wifi_manager: module network and WLAN in one"""
+    STA_IF = AP_IF = PM_NONE = 0
+    now = "Heimnetz"
+
+    def WLAN(self, _which):
+        return self
+
+    def active(self, *_v):
+        return True
+
+    def config(self, *_a, **_k):
+        return 0
+
+    def isconnected(self):
+        return bool(self.now)
+
+    def ifconfig(self, *_v):
+        return "192.0.2.7" if self.now else "0.0.0.0", "", "", ""
+
+    def status(self, *_a):
+        return 0
+
+    def disconnect(self):
+        self.now = None
+
+    def connect(self, ssid, pw):
+        self.now = ssid if pw == "garten12" else None
+
+    def scan(self):
+        return [(b"Garten", b"", 1, -70, 3, False), (b"\xff", b"", 1, -50, 3, False), (b"Offen", b"", 6, -60, 0, False)]
+
+
+async def wifi():
+    old, wifi_manager.network = wifi_manager.network, Chip()
+    keep = dict(cfg["wifi"])
+    draw("system")
+    assert screens.touch("system", screens.WIFI_BTN[0] + 20, screens.WIFI_BTN[1] + 20, cfg) == "full"
+    draw("system")
+    await until(lambda: wifi_page.S["nets"])
+    assert wifi_page.S["nets"] == [("Offen", -60, True), ("Garten", -70, False)], wifi_page.S["nets"]
+    draw("system")
+    assert screens.touch("system", 100, A.CON_Y + A.SET_ROW + 10, cfg) == "full"
+    for k in "garten12":
+        assert screens.key("system", k, cfg) is True
+    draw("system")
+    assert screens.key("system", "ENTER", cfg) is True
+    await until(lambda: not wifi_page.S["busy"])
+    assert wifi_page.S["note"][1] and config_store.load_config()["wifi"]["ssid"] == "Garten", wifi_page.S["note"]
+    draw("system")
+    screens.on_nav("system")
+    cfg["wifi"].update(keep)
+    save()
+    wifi_manager.network = old
+
+
+async def more(m):
+    """Favourites, values, room, radio, way on the map"""
+    key = {c["name"]: k for k, c in m.contacts.items()}
+    weather, room = key["Wetter Dach"], key["Raum Nord"]
+    assert b'"ok": true' in await api("POST", "/api/node", ('{"op": "favourite", "key": "%s", "on": true}' % weather).encode())
+    assert m.contact_list()[0]["key"] == weather and b'"all": 5' in await api("GET", "/api/contacts?type=fav")
+    A.on_nav("contacts")
+    draw("contacts")
+    A.S["contact"] = weather
+    draw("contacts")
+    assert A._open_values() == "full"
+    await until(lambda: m.repeaters.session(weather)["tele"])
+    assert m.repeaters.session(weather)["tele"][1][:2] == ("Temperature", "-2.5 °C"), m.repeaters.session(weather)["tele"]
+    await until(lambda: not m.repeaters.session(weather)["busy"])
+    draw("contacts")
+    A._show_way(weather)
+    draw("map")
+    assert (await m.repeaters.login(room, "raum"))[0] and not m.can_write("d-" + room)
+    A.open_chat("d-" + room)
+    draw("chats")
+    A.on_nav("node")
+    assert A._open_radio() == "full"
+    await until(lambda: m.stats.get("tele"))
+    m.trend = [[-108, None], None, [-104, 2.5], [-106, 3.0]]
+    draw("node")
+    mesh.NEAR_MS = 600
+    assert (await m.discover())[0]
+    A.S["rad"]["tab"] = "near"
+    draw("node")
+    assert b'"RP-Turm"' in await api("GET", "/api/radio") and b"Raum Nord" in await api("GET", "/api/repeater?key=" + weather)
+    A.on_nav("node")
+
+
 async def main():
     draw("node")
     assert b'"ok": true' in await api("POST", "/api/app", ('{"node": {"host": "127.0.0.1", "port": %d}}' % PORT).encode())
@@ -288,6 +379,8 @@ async def main():
     for op in ('"op": "trace"', '"op": "channel_add", "name": "#neu"', '"op": "name", "name": "Küche"', '"op": "cli", "command": "ver"', '"op": "scope", "name": "de"'):
         out = await api("POST", "/api/node", ("{" + op + "}").encode())
         assert b'"ok": true' in out, out
+    await more(m)
+    await wifi()
     # settings of the node: the list, a typed one, one of the options; numbers without floats
     A.on_nav("node")
     A._open_settings()

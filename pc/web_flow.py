@@ -101,6 +101,13 @@ async def flow(c, g, node, dialogs, errs):
     await g.wait_for_function("/v1.19.0/.test(document.querySelector('#cli_out').textContent)")      # not "1,19"
     await g.click("button[onclick*='trace']")
     await g.wait_for_function("/Trace: a2/.test(document.querySelector('#a_msg').textContent)")
+    # radio
+    await g.wait_for_function("/Grundrauschen-108 dBm/.test(document.querySelector('#f_tab').textContent)", timeout=8000)
+    await g.click("#f_find")
+    await g.wait_for_function("/2 gefunden/.test(document.querySelector('#f_msg').textContent)", timeout=20000)
+    assert "RP-Turm" in await g.inner_text("#f_near") and "9,5 hier, 6,3 dort" in await g.inner_text("#f_near")
+    await g.locator("#f_tab").scroll_into_view_if_needed()
+    await shot("radio")
     # new private channel with its QR code
     await g.goto(B + "/")
     await g.click("[data-new]")
@@ -154,8 +161,22 @@ async def flow(c, g, node, dialogs, errs):
     await g.fill("#c_q", "süd")
     await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
     await shot("contacts")
-    # repeater: login, status, console
+    # favourites
     await g.fill("#c_q", "")
+    await g.click("#c_tab tr:has-text('Wetter') [data-fav]")
+    await g.wait_for_function("/Wetter/.test(document.querySelector('#c_tab tbody tr').textContent) && document.querySelector('[data-fav]').textContent === '★'")
+    assert node.flags[4] == 1
+    await g.select_option("#c_type", "fav")
+    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
+    await g.click("[data-rkey]")
+    await g.click("#r_values")
+    await g.wait_for_function("/Luftfeuchte \\(2\\)45.5 %/.test(document.querySelector('#r_tele').textContent)", timeout=8000)
+    assert "RP-Turm" in await g.inner_text("#r_way")
+    await shot("values")
+    await g.click("[data-fav]")
+    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 0")
+    await g.select_option("#c_type", "0")
+    # repeater: login, status, console
     await g.click("#c_tab tr:has-text('RP-Turm') [data-rkey]")
     await g.fill("#r_pw", "geheim")
     await g.press("#r_pw", "Enter")
@@ -176,7 +197,7 @@ async def flow(c, g, node, dialogs, errs):
     n = len(dialogs)
     await g.fill("#r_text", "reboot")
     await g.press("#r_text", "Enter")
-    await g.wait_for_function("/antwortet auf diesen Befehl nicht/.test(document.querySelector('#r_msg').textContent)", timeout=8000)
+    await g.wait_for_function("/auf diesen Befehl kommt keine Antwort/.test(document.querySelector('#r_msg').textContent)", timeout=8000)
     assert len(dialogs) == n + 1 and node.remote[-1] == "reboot"
     await g.click("#r_out")
     await g.wait_for_function("!document.querySelector('#r_login').hidden", timeout=8000)

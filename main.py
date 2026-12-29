@@ -188,6 +188,8 @@ async def net_task(cfg):
                 next_ntp = time.ticks_ms() if not ntp_clock.ntp_ok() else next_ntp
             if lan_ok:
                 _lan_late(net)
+        if wifi_manager.BUSY[0]:                             # the display is searching or connecting
+            continue
         if net.get("mode") == "sta":
             net["sta_ok"] = wifi_manager.sta_connected()      # status bar: WiFi green/yellow
             if not net["sta_ok"]:

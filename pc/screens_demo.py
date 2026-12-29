@@ -16,6 +16,8 @@ import display as disp  # noqa: E402
 import display_lock  # noqa: E402
 import fake_node  # noqa: E402
 import live_state  # noqa: E402
+import wifi_page  # noqa: E402
+import mesh  # noqa: E402
 import ntp_clock  # noqa: E402
 import screens  # noqa: E402
 
@@ -99,6 +101,29 @@ async def main():
     shot("19_rep_status", "contacts")
     A.S["rep"].update(tab="console", text="set tx 2", typing=True)
     shot("20_rep_console", "contacts")
+    A.S["rep"] = None
+    assert (await m.repeaters.telemetry(next(k for k, c in m.contacts.items() if c["name"] == "Wetter Dach")))[0]
+    A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"] == "Wetter Dach")
+    A.S["tele"] = True
+    shot("28_values", "contacts")
+    room = A.S["contact"] = next(k for k, c in m.contacts.items() if c["name"] == "Raum Nord")
+    A.S["tele"] = False
+    shot("29_room", "contacts")
+    A._manage()
+    shot("30_room_login", "contacts")
+    assert (await m.repeaters.login(room, "raum"))[0]
+    A.on_nav("contacts")
+    A.open_chat("d-" + room)
+    shot("31_room_chat", "chats")
+    for n in ("Alice", "RP-Turm"):
+        assert (await m.set_favourite(next(k for k, c in m.contacts.items() if c["name"] == n), True))[0]
+    A.on_nav("contacts")
+    shot("32_favourites", "contacts")
+    A.on_nav("chats")
+    shot("33_favourite_chats", "chats")
+    way = next(k for k, c in m.contacts.items() if c["name"] == "Wetter Dach")
+    A._show_way(way)
+    shot("34_way", "map")
     A.on_nav("contacts")
     if os.environ.get("M5_MAP"):               # loads real tiles from the internet
         import tiles
@@ -112,6 +137,16 @@ async def main():
     A.on_nav("node")
     await m.trace()
     shot("8_node", "node")
+    import math
+    m.trend = [None if 100 < i < 120 else [-108 + round(3 * math.sin(i / 20)), round(3 + 2 * math.sin(i / 9), 1)] for i in range(300)]
+    m.stats["tele"] = [("Voltage", "3.98 V", 1), ("Temperature", "25.5 \u00b0C", 1)]
+    A.S["rad"] = {"tab": "stats"}
+    shot("35_radio", "node")
+    mesh.NEAR_MS = 500
+    await m.discover()
+    A.S["rad"]["tab"] = "near"
+    shot("36_near", "node")
+    A.S["rad"] = None
     A._open_connection()
     A.S["con"]["nodes"] = [{"addr": "01:02:03:04:05:06", "type": 0, "name": "MeshCore-Garden", "rssi": -58}, {"addr": "01:02:03:04:05:07", "type": 0, "name": "MeshCore-Büro", "rssi": -81}]
     shot("26_connection", "node")
@@ -134,6 +169,16 @@ async def main():
         shot("22_setting_%s" % k, "node")
     A.S["set"] = None
     shot("9_system", "system")
+    wifi_page.S.update(on=True, nets=[("Heimnetz", -51, False), ("Gäste", -58, True), ("Garten", -71, False)])
+    cfg["wifi"].update(mode="sta", ssid="Heimnetz", password="xxxxxxxx")
+    shot("37_wifi", "system")
+    wifi_page.S.update(pick=("Garten", -71, False), text="geheim12", note=("Wrong password", False))
+    A.KB.reset("Connect", shift=False, password=True)
+    shot("38_wifi_password", "system")
+    A.KB.apply("RARE", "")
+    wifi_page.S.update(show=True, note=None)
+    shot("39_wifi_rare", "system", False)
+    wifi_page.close()
     cfg["lock"]["enabled"] = True
     display_lock.set_pin("2468")
     shot("23_clock_locked", "clock")

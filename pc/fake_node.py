@@ -46,6 +46,10 @@ class FakeNode:
         self.pos = (52520000, 13405000)     # Berlin, Alexanderplatz; positions of contacts:
         self.places = {0: (52530000, 13380000), 2: (52508300, 13335300), 3: (52400000, 13060000), 4: (52455000, 13573000)}
         self.keys = {}                      # i -> public key of contacts that were added
+        self.flags = {}                     # i -> flags of a contact, bit 0 = favourite
+        self.uptime = 90000                 # statistics of the radio; None = older firmware
+        self.reach = {2: (9.5, -87, 6.25), 21: (-7.5, -118, -3.0)}      # nodes in direct reach: SNR here, dBm here, SNR there
+        self.room_role = 2                  # what the password "raum" allows: 2 = write, 0 = read only
         self.password, self.remembers = "geheim", False         # of the repeaters
         self.radio_time = 0.1               # seconds until a repeater answers
         self.remote = []                    # commands that reached a repeater
@@ -68,7 +72,8 @@ class FakeNode:
     # ---- frames
     def contact(self, i, code=3):
         n, t, seen, path, mod = self.contacts[i]
-        return (bytes([code]) + self.key(i) + bytes([t, 0, path]) + bytes(64) + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, *self.places.get(i, (0, 0)), mod))
+        way = b"" if path == 255 else bytes([self.key(2)[0], 0x3F, 0xA3][:path])
+        return (bytes([code]) + self.key(i) + bytes([t, self.flags.get(i, 0), path]) + way.ljust(64, b"\0") + n.encode()[:31].ljust(32, b"\0") + struct.pack("<IiiI", seen, *self.places.get(i, (0, 0)), mod))
 
     @staticmethod
     def dm(i, text, sent=0, path=255, snr=None):
@@ -141,7 +146,14 @@ class FakeNode:
         if c == 30:
             return [self.contact(i) for i in self.contacts if self.key(i) == d[1:33]] or [b"\x01\x02"]
         if c == 9:                          # as in the firmware: 1 + 32 + type, flags, route length + 64 + 32 + 4, then 8 for the position
-            assert len(d) == 144 and d[36:100] == bytes(64)
+            assert len(d) == 144
+            for i in self.contacts:         # known: only the flags are changed here, everything else has to stay
+                if self.key(i) == d[1:33]:
+                    assert d[1:34] + d[35:144] == self.contact(i)[1:34] + self.contact(i)[35:144]
+                    self.flags[i] = d[34]
+                    self.contacts[i][4] = int(time.time())
+                    return [b"\0"]
+            assert d[36:100] == bytes(64)
             i = 100 + len(self.keys)
             self.keys[i] = d[1:33]
             self.contacts[i] = [d[100:132].split(b"\0")[0].decode(), d[33], struct.unpack("<I", d[132:136])[0], d[35], int(time.time())]
@@ -155,6 +167,28 @@ class FakeNode:
                         self.contacts[i][3] = 255
                     return [b"\0"]
             return [b"\x01\x02"]
+        if c == 56 and self.uptime is not None:
+            self.uptime += 60
+            return [bytes([24, d[1]]) + (struct.pack("<HIHB", 3982, self.uptime, 0, 1), struct.pack("<hbbII", -108, -87, 26, self.uptime // 50, self.uptime // 10),
+                                         struct.pack("<7I", 48211, 2087, 1900, 187, 40110, 8101, 14))[d[1]]]
+        if c == 55:
+            assert d[1:3] == b"\x80\x1c"
+            for n, (i, (snr, dbm, there)) in enumerate(self.reach.items()):
+                asyncio.get_running_loop().call_later(0.1 + n * 0.1, self.push, struct.pack("<BbbB", 0x8E, int(snr * 4), dbm, 0) + bytes([0x92]) +
+                                                      struct.pack("<b", int(there * 4)) + d[3:7] + self.key(i))
+            return [b"\0"]
+        if c == 39:                         # measured values: Cayenne LPP
+            values = b"\x01\x74\x01\x8e" + b"\x01\x67\xff\xe7"
+            if len(d) == 4:
+                self.push(b"\x8b\0" + pubkey(20)[:6] + values)
+                return []
+            i = next((i for i in self.contacts if self.key(i) == d[4:36]), None)
+            if i is None:
+                return [b"\x01\x02"]
+            if i in (0, 4):                 # the others do not allow it
+                values += b"\x02\x68\x5b\x01\x73\x27\x94\x01\x88" + (525200).to_bytes(3, "big") + (134050).to_bytes(3, "big") + (3400).to_bytes(3, "big")
+                asyncio.get_running_loop().call_later(self.radio_time, self.push, b"\x8b\0" + d[4:10] + values)
+            return [b"\x06\x00" + d[4:8] + struct.pack("<I", 900)]
         if c in (26, 27) or c == 2 and d[1] == 1:
             return self.repeater(c, d)
         if c == 2:
@@ -270,6 +304,8 @@ class FakeNode:
             if pw == self.password or not pw and self.remembers:
                 self.remembers = True
                 later(self.radio_time, self.push, b"\x85\x01" + key + bytes(4) + b"\x03\x02")
+            elif pw == "raum":
+                later(self.radio_time, self.push, b"\x85" + bytes([0 if self.room_role else 2]) + key + bytes(4) + bytes([self.room_role, 2]))
             elif pw == "gast":
                 later(self.radio_time, self.push, b"\x85\x00" + key + bytes(4) + b"\x00\x02")
         elif c == 27:

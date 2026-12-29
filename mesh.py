@@ -32,6 +32,10 @@ DISPLACED_S = 60
 RESCAN_S = 600
 CONTACTS_S = 5                  # adverts often come in bursts
 NO_DM = (P.REPEATER, P.SENSOR)
+FAV = "fav"                     # contact_list: only the favourites
+STATS_S = 120                   # one value of the history of the radio
+TREND = 360                     # values, 12 hours
+NEAR_MS = 10000                 # the answers to a search come with random delays
 NOTES = 30
 USB_SILENT = 2                  # connections over USB without any answer, then the node gets its power switched off and on
 ECHO_S = 60                     # so long repeaters are counted that pass on an own message
@@ -79,6 +83,12 @@ class Mesh:
         self._trace = None
         self._last_ts = 0
         self.repeaters = repeater.Repeaters(self)
+        self.full = False       # the node could not add a new contact
+        self.stats = {}         # statistics of the radio, see mesh_proto.stats; "tele": measured values of the node
+        self.trend = []         # [noise floor, airtime in percent] or None, every STATS_S seconds
+        self._slot = None
+        self._air = None        # (running time, airtime) at the last value
+        self.near = {"busy": False, "at": 0, "tag": 0, "list": {}}     # search for nodes in direct reach: key -> (type, SNR here, dBm, SNR there)
 
     # ---- helpers ----------------------------------------------------
     @property
@@ -128,10 +138,10 @@ class Mesh:
         return self.channels[idx]["name"] if idx is not None else ""
 
     def chat_list(self):
-        """Ids: channels by slot, then conversations, the latest first."""
+        """Ids: channels by slot, then conversations: favourites first, then the latest."""
         out = [self.channels[i]["chat"] for i in sorted(self.channels)]
         dms = [c for c in self.store.chats.values() if mesh_store.is_dm(c["id"]) and c["msgs"]]
-        dms.sort(key=lambda c: -c["msgs"][-1]["id"])
+        dms.sort(key=lambda c: (not self.is_fav(self.contact_of(c["id"])), -c["msgs"][-1]["id"]))
         return out + [c["id"] for c in dms]
 
     def unread(self):
@@ -144,12 +154,27 @@ class Mesh:
                 m += 1 if c["mention"] or mesh_store.is_dm(cid) else 0
         return n, m
 
+    @staticmethod
+    def is_fav(c):
+        return bool(c and c.get("flags", 0) & P.FAVOURITE)
+
+    def way(self, key):
+        """The repeaters on the way to a contact: [(start of the key, contact or None, unambiguous?)]. The node only knows the first
+        bytes of their keys; if several fit, the one heard last is taken."""
+        c = self.contacts.get(key)
+        out = []
+        for h in (c or {}).get("path", ()):
+            fits = [x for k, x in self.contacts.items() if k.startswith(h) and x["type"] in (P.REPEATER, P.ROOM)]
+            fits.sort(key=lambda x: -x["seen"])
+            out.append((h, fits[0] if fits else None, len(fits) == 1))
+        return out
+
     def contact_list(self, kind=None, query=""):
-        """Contacts, last heard first. kind: type or None, query: part of the name"""
-        out = [c for c in self.contacts.values() if kind is None or c["type"] == kind]
+        """Contacts: favourites first, then the last heard. kind: type, FAV or None, query: part of the name"""
+        out = [c for c in self.contacts.values() if kind is None or c["type"] == kind or kind == FAV and self.is_fav(c)]
         if query:
             out = [c for c in out if contains(c["name"], query.strip())]
-        out.sort(key=lambda c: -c["seen"])
+        out.sort(key=lambda c: (not self.is_fav(c), -c["seen"]))
         return out
 
     def max_bytes(self, chat_id):
@@ -166,6 +191,8 @@ class Mesh:
                 return "The sender is not in your contacts"
             if c["type"] in NO_DM:
                 return "Repeaters and sensors take no messages"
+            if c["type"] == P.ROOM and self.repeaters.session(c["key"])["role"] in ("guest", "read"):
+                return "You can only read in this room"
         elif self.slot_of(chat_id) is None:
             return "The channel does not exist any more"
         return ""
@@ -282,6 +309,7 @@ class Mesh:
         self._set("online", "Connected")
 
         beat = scan = near = ticks_ms()
+        stat, stats_ok = None, True
         while not self._restart:
             if not link.alive:
                 return "closed by the node" if link.closed_by_node else "connection lost"
@@ -300,6 +328,11 @@ class Mesh:
                     await self._heartbeat()
                 except Timeout:
                     await self._heartbeat()     # second try, then the connection counts as dead
+            if stats_ok and (stat is None or ticks_diff(now, stat) >= STATS_S * 1000):
+                stat = now
+                stats_ok = await self.read_stats()
+                if stats_ok:
+                    self._keep_trend()
             if ticks_diff(now, scan) >= RESCAN_S * 1000:
                 scan = now
                 await self._load_channels()     # changed in the phone app?
@@ -347,6 +380,37 @@ class Mesh:
             if b != self.battery:
                 self.battery = b
                 self.changed()
+
+    async def read_stats(self):
+        """Statistics of the radio. -> False = the firmware does not know them"""
+        new = {}
+        for part in (P.CORE, P.AIR, P.PACKETS):
+            d = await self._request(P.get_stats(part), (P.STATS, P.ERR))
+            if d[0] == P.ERR:
+                self.stats = {}
+                return False
+            new.update(P.stats(d))
+        new["at"] = int(ntp_clock.unix_time())
+        new["tele"] = self.stats.get("tele") or []
+        self.stats = new
+        if self.link:                           # the node answers with a notification, see _push
+            await self.link.push_out(P.OWN_TELEMETRY)
+        self.changed()
+        return True
+
+    def _keep_trend(self):
+        s, slot = self.stats, int(ntp_clock.unix_time()) // STATS_S
+        if "noise" not in s or slot == self._slot:
+            return
+        if self._slot is not None:              # nothing was read for a while: gap
+            self.trend += [None] * max(0, min(TREND, slot - self._slot - 1))
+        old, self._slot = self._air if self.trend else None, slot
+        self._air = s.get("uptime", 0), s["air"] + s["rx_air"]
+        busy = None
+        if old and self._air[0] > old[0] and self._air[1] >= old[1]:       # otherwise the node was started again
+            busy = min(100, round((self._air[1] - old[1]) * 100 / (self._air[0] - old[0]), 1))
+        self.trend.append([s["noise"], busy])
+        del self.trend[:-TREND]
 
     async def _read_wifi(self):
         self.wifi = {}
@@ -436,7 +500,16 @@ class Mesh:
             self._contacts_changed = True
         elif code == P.P_DELETED:               # the node made room for a new contact
             self._forget(P.hexs(d[1:33]))
-        elif code in (P.P_LOGIN_OK, P.P_LOGIN_FAIL, P.P_STATUS):
+        elif code == P.P_FULL:                  # comes with every advert that could not be added
+            if not self.full:
+                self.full = True
+                self.note("The contact list of the node is full, new contacts are not added")
+        elif code == P.P_CONTROL:
+            self._answered(P.found(d))
+        elif code == P.P_TELEMETRY and P.hexs(d[2:8]) == self.info.get("key", "")[:12]:
+            self.stats["tele"] = P.telemetry(d[8:])
+            self.changed()
+        elif code in (P.P_LOGIN_OK, P.P_LOGIN_FAIL, P.P_STATUS, P.P_TELEMETRY):
             self.repeaters.push(d)
         elif code == P.P_TRACE:
             t = P.trace_data(d)
@@ -463,7 +536,7 @@ class Mesh:
             cid, kind = ch["chat"], "channel"
         else:
             c = self.contact_of("d-" + m["key"])
-            if "cli" in m and c and c["type"] == P.REPEATER:        # no message, belongs into the console
+            if "cli" in m and c and c["type"] in repeater.MANAGED:        # no message, belongs into the console
                 self.repeaters.reply(c["key"], m["cli"])
                 return
             cid, kind = "d-" + (c["key"] if c else m["key"]), "dm"
@@ -562,6 +635,7 @@ class Mesh:
 
     def _forget(self, key):
         if self.contacts.pop(key, None) is not None:
+            self.full = False
             self.contacts_ver += 1
             self.changed()
 
@@ -728,7 +802,7 @@ class Mesh:
                 r = False, "This contact already exists"
             else:
                 await self._command(P.add_contact(key, kind, name))
-                c = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "pos": None, "mod": 0}
+                c = {"key": key, "type": kind, "hops": None, "name": name, "seen": 0, "pos": None, "mod": 0, "flags": 0, "path": []}
                 r = True, "Contact added"
         except LinkError as e:
             return False, str(e)
@@ -744,10 +818,63 @@ class Mesh:
             self._forget(key)
         return r
 
+    async def set_favourite(self, key, on):
+        """Favourites come first here, and the node keeps them when it makes room for new contacts."""
+        try:                                    # read it again: the flags also contain permissions, the phone app may have changed them
+            d = await self._command(P.get_contact(key), (P.CONTACT, P.ERR))
+            if len(d) < 144:
+                return False, "not supported by this firmware"
+            flags = d[34] | P.FAVOURITE if on else d[34] & ~P.FAVOURITE
+            if flags != d[34]:
+                await self._command(P.set_flags(d, flags))
+        except LinkError as e:
+            return False, str(e)
+        if key in self.contacts:
+            self.contacts[key]["flags"] = flags
+            self._contacts_changed = True
+            self.contacts_ver += 1
+            self.changed()
+        return True, "Added to the favourites" if on else "Removed from the favourites"
+
+    def _answered(self, f):
+        n = self.near
+        if f is None or not n["busy"] or f[0] != n["tag"] or f[1] == self.info.get("key"):
+            return
+        old = n["list"].get(f[1])
+        if old is None or f[3] > old[1]:
+            n["list"][f[1]] = f[2:]
+            self.changed()
+
+    def near_list(self):
+        """Result of the search, the best signal first: [(key, name, type, SNR here, dBm here, SNR there)]"""
+        out = [(k, (self.contacts.get(k) or {}).get("name") or k[:12]) + v for k, v in self.near["list"].items()]
+        out.sort(key=lambda x: -x[3])
+        return out
+
+    async def discover(self):
+        """Which repeaters, rooms and sensors are in direct reach?"""
+        if self.near["busy"]:
+            return False, "The search is already running"
+        n = self.near = {"busy": True, "at": int(ntp_clock.unix_time()), "tag": int.from_bytes(os.urandom(4), "little") or 1, "list": {}}
+        self.changed()
+        try:
+            await self._command(P.discover(n["tag"]))
+            end = ticks_add(ticks_ms(), NEAR_MS)
+            while ticks_diff(end, ticks_ms()) > 0:
+                if self.link is None:
+                    return False, "connection lost"
+                await hal.sleep_ms(100)
+        except LinkError as e:
+            return False, str(e)
+        finally:
+            n["busy"] = False
+            self.changed()
+        return (True, "Search finished") if n["list"] else (False, "Nobody has answered. A repeater answers at most four times in two minutes.")
+
     async def reset_path(self, key):
         r = await self._do("Route reset, the next message searches a new one", P.reset_path(key))
         if r[0] and key in self.contacts:
-            self.contacts[key]["hops"] = None
+            self.contacts[key].update(hops=None, path=[])
             self._contacts_changed = True
             self.contacts_ver += 1
             self.changed()

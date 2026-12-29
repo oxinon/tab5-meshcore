@@ -40,7 +40,7 @@ const MC = {
     for (const c of MC.chats) {
       if (c.dm !== dm) { dm = c.dm; html += '<div class="mgroup">' + esc(t(dm ? 'Direct messages' : 'Channels')) + '</div>'; }
       const l = c.last;
-      html += '<button type="button" data-id="' + esc(c.id) + '" class="' + (c.id === MC.id ? 'sel' : '') + '"><span class="l1"><b data-noi18n>' + esc(c.name) + '</b>' +
+      html += '<button type="button" data-id="' + esc(c.id) + '" class="' + (c.id === MC.id ? 'sel' : '') + '"><span class="l1"><b data-noi18n>' + (c.fav ? '★ ' : '') + esc(c.name) + '</b>' +
         (c.unread ? '<span class="n" data-noi18n>' + (c.mention ? '@ ' : '') + c.unread + '</span>' : '') + '</span><span class="l2"><span data-noi18n>' +
         (l ? (l.own ? esc(t('Me')) + ': ' : '') + esc(l.text) : '') + '</span><small data-noi18n>' + (l ? MC.time(l.ts) : '') + '</small></span></button>';
     }

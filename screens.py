@@ -32,6 +32,7 @@ import ntp_clock
 import app
 import app_info
 import app_screens
+import wifi_page
 
 try:
     import logo as logo_mod
@@ -63,10 +64,11 @@ def turn(d, portrait):
 
 
 def _arrange(portrait):
-    global PORTRAIT, W, H, NAV_H, NAV_Y, CONTENT_H, C2, CW, CLOCK_DY
+    global WIFI_BTN, PORTRAIT, W, H, NAV_H, NAV_Y, CONTENT_H, C2, CW, CLOCK_DY
     PORTRAIT = bool(portrait)
     W, H, NAV_H = (720, 1280, 156) if portrait else (1280, 720, 84)
     NAV_Y = H - NAV_H                           # 636, upright 1124
+    WIFI_BTN = (W // 2 - 110, TOP + 6, 220, 56)  # page System, opens wifi_page
     CONTENT_H = NAV_Y - TOP                     # 572, upright 1060
     SPLIT.update({"lx": 16, "lw": 688, "y0": TOP + 12, "y1": TOP + 492} if portrait else
                  {"lx": 24, "lw": 600, "y0": TOP + 16, "y1": NAV_Y - 16})
@@ -280,6 +282,7 @@ def nav_bar(d, active):
 
 def on_nav(name):
     """Page chosen in the navigation: the application may close its sub-pages."""
+    wifi_page.close()
     f = getattr(app_screens, "on_nav", None)
     if f is not None:
         f(name)
@@ -294,7 +297,7 @@ def _released(r):
 
 def resumable(name):
     """May a refresh of this page be interrupted without drawing it completely again?"""
-    return name == display_lock.PAGE or name in getattr(app_screens, "RESUMABLE", ())
+    return name == display_lock.PAGE or name == "system" and wifi_page.is_open() or name in getattr(app_screens, "RESUMABLE", ())
 
 
 def nav_hit(x, y):
@@ -486,6 +489,8 @@ def _system(d, cfg, full):
     if full:
         gfx.header(d, TOP, "System", "v" + app_info.fw_version(), disp.FG_FAINT)
     yield
+    if full:
+        gfx.button(d, WIFI_BTN, "WiFi", size="small")
     y = TOP + 88
     L = gfx.LINE
     li = eth.info()
@@ -566,7 +571,7 @@ def draw_gen(d, name, cfg, full=True):
         if name == "clock":
             g = _clock(d, cfg, full)
         elif name == "system":
-            g = _system(d, cfg, full)
+            g = wifi_page.draw(d, full) if wifi_page.is_open() else _system(d, cfg, full)
         elif name == display_lock.PAGE:
             g = display_lock.draw(d, full)
         else:
@@ -607,7 +612,7 @@ def key(name, k, cfg):
         if name == display_lock.PAGE:
             return _released(display_lock.key(k))
         if name == "clock" or name in SYSTEM_TAIL:
-            return False
+            return wifi_page.key(k) if name == "system" and wifi_page.is_open() else False
         return app_screens.key(name, k)
     except Exception as e:
         print("key", name, repr(e))
@@ -617,9 +622,11 @@ def key(name, k, cfg):
 def touch(name, x, y, cfg):
     """Touch in the content of a page. True = handled (draw values again), "full" = draw the page
     again, ("goto", page) = change to another page, False = nothing."""
-    if name in SYSTEM_TAIL:
-        return False
     try:
+        if name in SYSTEM_TAIL:
+            if wifi_page.is_open():
+                return wifi_page.touch(x, y)
+            return wifi_page.show() if gfx.hit(WIFI_BTN, x, y, 6) else False
         if name == display_lock.PAGE:
             return _released(display_lock.touch(x, y))
         if name == "clock":

@@ -39,7 +39,7 @@ DEFAULT_CONFIG = {
 FREE_KEYS = ()
 SECRET_KEYS = ("bt_pin",)
 OPEN_GET = ()
-ADMIN_GET = ("/api/repeater", "/api/node")  # the console may show passwords, the settings the position
+ADMIN_GET = ("/api/repeater", "/api/node", "/api/radio")  # the console may show passwords, the others the position
 OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
 QUICK_LINKS = (("/api/mesh", "Messenger (JSON)"),)
 MAX_BODY = {}
@@ -289,7 +289,7 @@ def to_config(cfg):
 def _chat_json(cid):
     c = M.store.chats.get(cid) or {}
     msgs = c.get("msgs") or ()
-    out = {"id": cid, "name": M.chat_name(cid), "dm": mesh_store.is_dm(cid), "unread": c.get("unread", 0),
+    out = {"id": cid, "name": M.chat_name(cid), "dm": mesh_store.is_dm(cid), "fav": M.is_fav(M.contact_of(cid)), "unread": c.get("unread", 0),
            "mention": bool(c.get("mention"))}
     if msgs:
         m = msgs[-1]
@@ -299,7 +299,7 @@ def _chat_json(cid):
 
 def _node_json():
     i = M.info
-    return {"state": M.state, "text": M.text, "battery": M.battery, "scope": M.scope, "wifi": M.wifi, "contacts": len(M.contacts),
+    return {"state": M.state, "text": M.text, "battery": M.battery, "scope": M.scope, "wifi": M.wifi, "contacts": len(M.contacts), "full": M.full,
             "info": {k: i.get(k) for k in ("name", "key", "firmware", "build", "model", "version", "tx_power", "max_tx_power", "freq", "bw",
                                            "sf", "cr", "max_contacts", "max_channels")},
             "channels": [{"slot": s, "name": M.channels[s]["name"], "id": M.channels[s]["chat"],
@@ -355,16 +355,24 @@ async def _node_action(d):
         return await (M.remove_contact(key) if op == "contact_delete" else M.reset_path(key))
     if op == "rep_logout":                                  # only forgotten here, the repeater keeps the node in its list
         key = str(d.get("key") or "")
-        if M.repeaters.is_repeater(key):
+        if M.repeaters.managed(key):
             M.repeaters.session(key).update(role="", text="")
         return True, ""
-    if op in ("rep_login", "rep_status", "rep_cli"):        # the answer comes by radio, the browser asks for it with GET /api/repeater
+    if op == "favourite":
+        key = str(d.get("key") or "")
+        return await M.set_favourite(key, bool(d.get("on"))) if key in M.contacts else (False, "not found on the node")
+    if op == "near":                                        # takes some seconds, the browser asks for the result with GET /api/radio
+        if M.near["busy"] or not M.online:
+            return False, "The search is already running" if M.near["busy"] else "not connected to the node"
+        JOBS.append(M.discover())
+        return True, ""
+    if op in ("rep_login", "rep_status", "rep_cli", "values"):        # the answer comes by radio, the browser asks for it with GET /api/repeater
         key, R = str(d.get("key") or ""), M.repeaters
-        if not R.is_repeater(key):
-            return False, "This is not a repeater of the node"
+        if not (R.managed(key) or op == "values" and key in M.contacts):
+            return False, "This contact has no login"
         if any([x["busy"] for x in R.sessions.values()]):
             return False, "Please wait for the last answer"
-        JOBS.append(R.login(key, str(d.get("password") or "")) if op == "rep_login" else R.status(key) if op == "rep_status"
+        JOBS.append(R.login(key, str(d.get("password") or "")) if op == "rep_login" else R.status(key) if op == "rep_status" else R.telemetry(key) if op == "values"
                     else R.command(key, str(d.get("command") or "")))
         return True, "Please wait ..."
     if op == "chat_delete":
@@ -404,18 +412,23 @@ async def route(method, route, q, body, writer, headers):
             await ws.json_response(writer, {"id": cid, "name": M.chat_name(cid), "blocked": M.can_write(cid), "max": M.max_bytes(cid),
                                             "more": len(msgs) > PAGE, "messages": msgs[-PAGE:]})
         elif route == "/api/contacts":
-            kind, start = _num(q, "type"), _num(q, "from")
+            kind, start = mesh.FAV if q.get("type") == mesh.FAV else _num(q, "type"), _num(q, "from")
             found = M.contact_list(kind or None, _unquote(q.get("q") or ""))
-            await ws.json_response(writer, {"total": len(found), "all": len(M.contacts), "ver": M.contacts_ver,
+            await ws.json_response(writer, {"total": len(found), "all": len(M.contacts), "ver": M.contacts_ver, "full": M.full,
                                             "contacts": found[start:start + PAGE]})
         elif route == "/api/repeater":
             key = q.get("key") or ""
-            if not M.repeaters.is_repeater(key):
-                await ws.json_response(writer, {"ok": False, "msg": "This is not a repeater of the node"}, status=404)
+            if key not in M.contacts:
+                await ws.json_response(writer, {"ok": False, "msg": "not found on the node"}, status=404)
                 return True
             s = M.repeaters.session(key)
-            await ws.json_response(writer, {"name": M.contacts[key]["name"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
-                                            "status": repeater.status_rows(s["status"]) if s["status"] else [], "log": s["log"]})
+            await ws.json_response(writer, {"name": M.contacts[key]["name"], "type": M.contacts[key]["type"], "login": M.repeaters.managed(key), "tele": s["tele"],
+                                            "tele_at": s["tele_at"], "way": [(h, c and c["name"], sure) for h, c, sure in M.way(key)], "hops": M.contacts[key]["hops"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
+                                            "status": M.repeaters.rows(key), "log": s["log"]})
+        elif route == "/api/radio":                         # statistics, history and the nodes in reach
+            n = M.near
+            await ws.json_response(writer, {"online": M.online, "at": M.stats.get("at", 0), "rows": repeater.own_rows(M.stats), "tele": M.stats.get("tele") or [],
+                                            "trend": M.trend, "every": mesh.STATS_S, "near": {"busy": n["busy"], "at": n["at"], "list": M.near_list()}})
         elif route == "/api/node":                          # settings of the node, read now
             try:
                 if M.online:

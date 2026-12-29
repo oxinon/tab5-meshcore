@@ -19,6 +19,7 @@ def arrange(portrait):
 
 LETTERS = {"de": ("qwertzuiopü", "asdfghjklöä", "yxcvbnmß,."), "us": ("qwertyuiop", "asdfghjkl'", "zxcvbnm?,.")}
 SIGNS = ("1234567890€", "!\"$%&/()=.°", "+*#'_:;<>[],")
+RARE = "\\{}|~^`"                            # only for passwords, in the first row
 _UPPER = {"ä": "Ä", "ö": "Ö", "ü": "Ü", "ß": "ß", ",": ";", ".": ":", "'": "\"", "?": "!"}
 
 
@@ -33,16 +34,18 @@ class Keyboard:
         self.shift = True
         self.done = "Send"
         self.pressed = None
+        self.password = self.rare = False   # password: the key RARE takes the place of "Del word"
 
-    def reset(self, done="Send", shift=True):
+    def reset(self, done="Send", shift=True, password=False):
+        self.password, self.rare = password, False
         self.signs, self.shift, self.done, self.pressed = False, shift, done, None
 
     def keys(self, y0):
         """-> [(key, label, box)]"""
-        rows = SIGNS if self.signs else LETTERS.get(self.layout, LETTERS["de"])
+        rows = (RARE,) + SIGNS[1:] if self.rare else SIGNS if self.signs else LETTERS.get(self.layout, LETTERS["de"])
         lines = [[(c, 1) for c in rows[0]], [(c, 1) for c in rows[1]],
                  ([] if self.signs else [("SHIFT", 1.4)]) + [(c, 1) for c in rows[2]] + [("DEL", 1.4)],
-                 _BOTTOM[W]]
+                 [("RARE", k[1]) if self.password and k[0] == "WORD" else k for k in _BOTTOM[W]]]
         out = []
         for r, line in enumerate(lines):
             unit = (W - 16) / sum(k[1] for k in line)
@@ -55,7 +58,7 @@ class Keyboard:
 
     def _label(self, key):
         if len(key) > 1:
-            return {"SHIFT": "Shift", "DEL": "Del", "SIGNS": "ABC" if self.signs else "?123", "WORD": "Del word",
+            return {"SHIFT": "Shift", "DEL": "Del", "SIGNS": "ABC" if self.signs else "?123", "WORD": "Del word", "RARE": "\\ { } ~",
                     "CLOSE": "Close"}.get(key) or self.done
         if key == " ":
             return ""
@@ -74,7 +77,9 @@ class Keyboard:
         if key == "SHIFT":
             self.shift = not self.shift
         elif key == "SIGNS":
-            self.signs = not self.signs
+            self.signs, self.rare = not self.signs, False
+        elif key == "RARE":
+            self.signs = self.rare = not self.rare
         elif key == "DEL":
             text = text[:-1]
         elif key == "WORD":
@@ -97,7 +102,7 @@ class Keyboard:
             drawn[("key", i)] = sig
             x, y, w, h = box
             fill = disp.ACCENT if on or key == "DONE" else disp.BUTTON if len(key) == 1 else gfx.CARD
-            d.rect(x - 3, y - 3, w + 6, h + 6, disp.BLACK, fill=True)
+            d.rect(x - 3, y - 3, w + 7, h + 6, disp.BLACK, fill=True)
             d.round_rect(x, y, x + w, y + h, 10, fill)
             if label:
                 label = mesh_text.shown(label).strip()      # the font has no "ß": the key shows "ss"

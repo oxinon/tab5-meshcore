@@ -118,7 +118,7 @@
     // ── Server texts in the JSON answers (dictionary S) ──
     // Machine interfaces and settings stay unchanged (only their "msg" is translated)
     // /api/app and the like: settings and data of the application -> translate only "msg"
-    const RAW = /^\/(api\/(data|config|display-themes|logo|app|trend|energy|alarms|model|device|rz|sensor|online|server|mesh|chat|contacts|node|repeater|send|resend|read)\b)/;   // messages are never translated
+    const RAW = /^\/(api\/(data|config|display-themes|logo|app|trend|energy|alarms|model|device|rz|sensor|online|server|mesh|chat|contacts|node|repeater|radio|send|resend|read)\b)/;   // messages are never translated
     const KEEP = new Set(['id', 'ids', 'key', 'keys', 'type', 'kind', 'mode', 'role', 'function', 'level', 'code', 'msg_code', 'unit', 'url',
         'host', 'ip', 'mac', 'netmask', 'gateway', 'dns', 'ssid', 'hostname', 'address', 'schema', 'source', 'state', 'status', 'channel',
         'registers', 'refrigerants', 'water_type', 'medium', 'ref_kind', 'eer_source', 'kw_source', 'label_in', 'label_out', 'a', 'b',

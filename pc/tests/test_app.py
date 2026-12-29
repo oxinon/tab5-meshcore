@@ -42,6 +42,7 @@ def loaded(demo, monkeypatch):
         m._received(P.message(f))
     A.DRAFTS.clear()
     A.on_nav("chats")
+    A.S["c_type"] = 0
     A.DRAWN.clear()
     del app.JOBS[:]
     yield cfg, m
@@ -147,7 +148,7 @@ def test_contacts_filter_search_message_delete(loaded):
     A.on_nav("contacts")
     tx = render("contacts", cfg)
     assert "RP-Turm" in tx and "Repeater" in tx
-    assert tap("contacts", cfg, A._filters()[1]) is True and len(A._found()) == 2
+    assert tap("contacts", cfg, A._filters()[2]) is True and len(A._found()) == 2
     tap("contacts", cfg, A._filters()[0])
     assert screens.touch("contacts", 1000, A.TOP + 30, cfg) == "full" and A.S["searching"]
     render("contacts", cfg)
@@ -157,8 +158,8 @@ def test_contacts_filter_search_message_delete(loaded):
     assert key(cfg, "DONE", "contacts") == "full" and A.S["query"] == "süd"
     assert screens.touch("contacts", 300, A.C_Y + 20, cfg) == "full" and A.S["contact"]
     assert "Message" in render("contacts", cfg)
-    assert tap("contacts", cfg, A.ACTIONS[2]) and not app.JOBS and "Really delete?" in render("contacts", cfg, False)
-    assert tap("contacts", cfg, A.ACTIONS[2]) and len(app.JOBS) == 1
+    assert tap("contacts", cfg, A.ACTIONS[5]) and not app.JOBS and "Really delete?" in render("contacts", cfg, False)
+    assert tap("contacts", cfg, A.ACTIONS[5]) and len(app.JOBS) == 1
     assert tap("contacts", cfg, A.ACTIONS[0]) == ("goto", "chats")
     A.on_nav("chats")
     assert A.S["chat"] == "d-" + fake_node.pubkey(1).hex()                      # the conversation is shown, not the list

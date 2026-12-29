@@ -1,26 +1,33 @@
-<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path | contact_add | contact_share}.
-     Repeater: GET /api/repeater?key=, POST /api/node {op: rep_login | rep_status | rep_cli}. -->
+<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path | contact_add | contact_share | favourite}.
+     One contact: GET /api/repeater?key=, POST /api/node {op: values | rep_login | rep_status | rep_cli}. Link to it: /contacts?open=<key>. -->
 <div class="card">
 <div class="row">
   <div><label for="c_q">Search</label><input id="c_q" type="search" autocomplete="off" placeholder="Name"></div>
-  <div><label for="c_type">Type</label><select id="c_type"><option value="0">All</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
+  <div><label for="c_type">Type</label><select id="c_type"><option value="0">All</option><option value="fav">Favourites</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
 </div>
 <p><button type="button" id="c_add" onclick="SHARE.contact(() => { $('c_q').value = ''; $('c_type').value = '0'; load(); })">+ <span>Add contact</span></button> <button type="button" id="c_me" onclick="SHARE.show('me')">My QR code</button></p>
 <div class="hint" id="c_count"></div>
-<div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><thead><tr><th style="text-align:left">Name</th><th style="text-align:left">Type</th><th style="text-align:left">Route</th><th style="text-align:left">Last advert</th><th></th></tr></thead><tbody></tbody></table></div>
+<div class="hint" id="c_full" style="color:var(--serious)" hidden>The contact list of the node is full: new contacts are not added. Delete some, or allow the node to replace old ones (page Node, Settings). Favourites are never replaced.</div>
+<div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><thead><tr><th></th><th style="text-align:left">Name</th><th style="text-align:left">Type</th><th style="text-align:left">Route</th><th style="text-align:left">Last advert</th><th></th></tr></thead><tbody></tbody></table></div>
 <button type="button" id="c_more" onclick="load(true)" hidden>Show more</button> <span id="c_msg" class="muted"></span>
 </div>
 <div class="card" id="r_card" hidden>
-<div class="cardhead"><h2>Manage repeater</h2></div>
-<p><b id="r_name" data-noi18n></b> &nbsp; <span id="r_msg" class="muted"></span></p>
+<div class="cardhead"><h2>Contact</h2></div>
+<p><b id="r_name" data-noi18n></b> &nbsp; <span id="r_msg" class="muted" role="status"></span></p>
+<p><span>Way:</span> <span id="r_way" data-noi18n></span></p>
+<h3>Measured values</h3>
+<div class="res" style="overflow-x:auto"><table class="data" id="r_tele"><tbody></tbody></table></div>
+<p><button type="button" id="r_values">Ask for values</button></p>
+<div class="hint">They come by radio. A person has to allow it in the settings of their node, for repeaters, rooms and sensors log in first.</div>
+<h3 id="r_head">Manage</h3>
 <form id="r_login">
-<div class="row"><div><label for="r_pw">Password of the repeater</label><input id="r_pw" type="password" maxlength="15" autocomplete="off"></div></div>
-<div class="hint">Password of the administrator, or of a guest who may only see the status. It is not stored. Logged in here before? Then leave it empty, the repeater remembers this node.</div>
+<div class="row"><div><label for="r_pw">Password</label><input id="r_pw" type="password" maxlength="15" autocomplete="off"></div></div>
+<div class="hint">Password of the administrator, of a guest, or of the room. It is not stored. Logged in here before? Then leave it empty, this node is remembered there.</div>
 <button class="primary">Log in</button>
 </form>
 <div id="r_in" hidden>
 <div class="res" style="overflow-x:auto"><table class="data" id="r_tab"><tbody></tbody></table></div>
-<p><button type="button" class="primary" data-rep="status">Get status</button> <span id="r_admin"><button type="button" data-rep="neighbors">Neighbours</button> <button type="button" data-rep="advert">Advert</button> <button type="button" data-rep="clock sync">Set clock</button> <button type="button" data-rep="reboot">Restart</button></span> <button type="button" id="r_out">Log out</button></p>
+<p><button type="button" class="primary" data-rep="status">Get status</button> <span id="r_admin"><button type="button" id="r_neigh" data-rep="neighbors">Neighbours</button> <button type="button" data-rep="advert">Advert</button> <button type="button" data-rep="clock sync">Set clock</button> <button type="button" data-rep="reboot">Restart</button></span> <a class="btn" id="r_room">Messages</a> <button type="button" id="r_out">Log out</button></p>
 <div id="r_con">
 <h3>Console</h3>
 <pre id="r_log" data-noi18n style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow-y:auto;margin:8px 0"></pre>
@@ -41,10 +48,10 @@ function age(ts) {
 function show(all) {
   $('c_count').textContent = t('{n} of {m} contacts', {n: total, m: all});
   $('c_more').hidden = list.length >= total;
-  document.querySelector('#c_tab tbody').innerHTML = list.map((c, i) => '<tr><td style="text-align:left"><b data-noi18n>' + esc(c.name || c.key.slice(0, 12)) + '</b></td><td style="text-align:left">' + esc(t(TYPES[c.type] || '?')) +
+  document.querySelector('#c_tab tbody').innerHTML = list.map((c, i) => '<tr><td><button type="button" class="btn btn-ghost btn-sm" data-fav="' + i + '" aria-pressed="' + !!(c.flags & 1) + '" title="' + esc(t('Favourite')) + '" aria-label="' + esc(t('Favourite')) + '" style="font-size:18px;color:var(--accent)">' + (c.flags & 1 ? '★' : '☆') + '</button></td><td style="text-align:left"><b data-noi18n>' + esc(c.name || c.key.slice(0, 12)) + '</b></td><td style="text-align:left">' + esc(t(TYPES[c.type] || '?')) +
     '</td><td style="text-align:left">' + esc(c.hops == null ? t('no route yet') : c.hops === 0 ? t('direct') : c.hops === 1 ? t('1 hop') : t('{n} hops', {n: c.hops})) + '</td><td style="text-align:left">' + esc(age(c.seen)) + '</td><td style="white-space:nowrap">' +
     (c.type === 1 || c.type === 3 ? '<a class="btn btn-sm" href="/?chat=d-' + esc(c.key) + '">' + esc(t('Message')) + '</a> ' : '') +
-    (c.type === 2 ? '<button type="button" class="btn btn-sm" data-rkey="' + esc(c.key) + '">' + esc(t('Manage')) + '</button> ' : '') +
+    '<button type="button" class="btn btn-sm" data-rkey="' + esc(c.key) + '">' + esc(t(c.type > 1 ? 'Manage' : 'Details')) + '</button> ' +
     (c.hops == null ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-path="' + i + '">' + esc(t('Reset route')) + '</button> ') +
     '<button type="button" class="btn btn-ghost btn-sm" data-del="' + i + '">' + esc(t('Delete')) + '</button></td></tr>').join('');
 }
@@ -52,26 +59,35 @@ async function load(more) {
   const n = ++run, from = more ? list.length : 0;
   const d = await getJSON('/api/contacts?q=' + encodeURIComponent($('c_q').value.trim()) + '&type=' + $('c_type').value + '&from=' + from);
   if (n !== run) return;
-  list = from ? list.concat(d.contacts) : d.contacts; total = d.total; ver = d.ver; show(d.all);
+  list = from ? list.concat(d.contacts) : d.contacts; total = d.total; ver = d.ver; $('c_full').hidden = !d.full; show(d.all);
 }
 $('c_q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 300); });
 $('c_type').addEventListener('change', () => load());
 $('c_tab').addEventListener('click', async e => {
-  const b = e.target.closest('[data-del],[data-path]');
+  const f = e.target.closest('[data-fav]'), b = e.target.closest('[data-del],[data-path]');
+  if (f) {
+    const c = list[+f.dataset.fav]; f.disabled = true;
+    const r = await postJSON('/api/node', {op: 'favourite', key: c.key, on: !(c.flags & 1)});
+    $('c_msg').textContent = t(r.data.msg || ''); load();
+  }
   if (!b) return;
   const del = b.dataset.del != null, c = list[+(del ? b.dataset.del : b.dataset.path)];
   if (del && !confirm(t('Delete the contact “{n}” on the node?', {n: c.name}))) return;
   const r = await postJSON('/api/node', {op: del ? 'contact_delete' : 'contact_path', key: c.key});
   $('c_msg').textContent = t(r.data.msg || ''); load();
 });
-// ---- Repeater: requests are only started here, the answers come by radio and are fetched by polling
+// ---- One contact: requests are only started here, the answers come by radio and are fetched by polling
 let rep = null, repTimer = null, repLog = '';
 const RISKY = /^(reboot|clkreboot|poweroff|shutdown|start ota|erase|password|tempradio|setperm|region|set (radio|freq|tx|repeat|prv\.key|(guest|ro)\.password))\b/i;
+const row = (a, b, before) => (before || '') + '<tr><td style="text-align:left">' + esc(a) + '</td><td style="text-align:left" data-noi18n>' + esc(b) + '</td></tr>';
 function showRep(d) {
   $('r_name').textContent = d.name;
   $('r_msg').textContent = d.busy ? t('Waiting for the answer by radio ...') : t(d.msg || '');
-  const inside = !!d.role, admin = d.role === 'admin';
-  $('r_login').hidden = inside; $('r_in').hidden = !inside; $('r_admin').hidden = $('r_con').hidden = !admin;
+  const inside = !!d.role && d.login, admin = d.role === 'admin';
+  $('r_way').textContent = d.hops == null ? t('no route yet') : d.hops === 0 ? t('direct') : d.way.map(w => w[1] ? w[1] + (w[2] ? '' : '?') : w[0]).join(' → ');
+  $('r_head').hidden = !d.login; $('r_neigh').hidden = d.type !== 2; $('r_room').hidden = d.type !== 3; $('r_room').href = '/?chat=d-' + rep;
+  document.querySelector('#r_tele tbody').innerHTML = !d.tele ? '' : row(t('As of'), new Date(d.tele_at * 1000).toLocaleString(), d.tele.map(v => row(t(v[0]) + (v[2] > 1 ? ' (' + v[2] + ')' : ''), v[1])).join(''));
+  $('r_login').hidden = inside || !d.login; $('r_in').hidden = !inside; $('r_admin').hidden = $('r_con').hidden = !admin;
   document.querySelectorAll('#r_card button:not(#r_out)').forEach(b => { b.disabled = !!d.busy; });
   document.querySelector('#r_tab tbody').innerHTML = d.status.map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left" data-noi18n>' + esc(r[1]) + '</td></tr>').join('') +
     (d.status.length ? '<tr><td style="text-align:left">' + esc(t('As of')) + '</td><td style="text-align:left" data-noi18n>' + esc(new Date(d.at * 1000).toLocaleString()) + '</td></tr>' : '');
@@ -83,7 +99,7 @@ async function pollRep() {
   const key = rep;
   let busy = true;
   try { const d = await getJSON('/api/repeater?key=' + key); if (key !== rep) return; showRep(d); busy = !!d.busy; }
-  catch (e) { if (key !== rep) return; $('r_msg').textContent = t('Not allowed, or the repeater is no longer a contact'); }
+  catch (e) { if (key !== rep) return; $('r_msg').textContent = t('Not allowed, or no longer a contact'); }
   repTimer = setTimeout(pollRep, busy ? 1000 : 5000);
 }
 async function repDo(body) {
@@ -93,20 +109,22 @@ async function repDo(body) {
   return r.ok;
 }
 async function repCommand(c) {
-  if (!c || RISKY.test(c) && !confirm(t('This command can cut off the repeater or lock you out. Send it?'))) return false;
+  if (!c || RISKY.test(c) && !confirm(t('This command can cut off the device or lock you out. Send it?'))) return false;
   return repDo({op: 'rep_cli', command: c});
 }
-$('c_tab').addEventListener('click', e => {
-  const b = e.target.closest('[data-rkey]');
-  if (!b) return;
-  rep = b.dataset.rkey; repLog = ''; $('r_log').textContent = $('r_msg').textContent = ''; $('r_pw').value = $('r_text').value = '';
+function openRep(key) {
+  rep = key; repLog = ''; $('r_log').textContent = $('r_msg').textContent = ''; $('r_pw').value = $('r_text').value = '';
   $('r_card').hidden = false; $('r_card').scrollIntoView({behavior: 'smooth'}); pollRep();
-});
+}
+$('c_tab').addEventListener('click', e => { const b = e.target.closest('[data-rkey]'); if (b) openRep(b.dataset.rkey); });
+$('r_values').addEventListener('click', () => repDo({op: 'values'}));
 $('r_login').addEventListener('submit', async e => { e.preventDefault(); if (await repDo({op: 'rep_login', password: $('r_pw').value})) $('r_pw').value = ''; });
 $('r_cmd').addEventListener('submit', async e => { e.preventDefault(); if (await repCommand($('r_text').value.trim())) $('r_text').value = ''; });
 $('r_in').addEventListener('click', e => { const b = e.target.closest('[data-rep]'); if (b) b.dataset.rep === 'status' ? repDo({op: 'rep_status'}) : repCommand(b.dataset.rep); });
 $('r_out').addEventListener('click', async () => { await repDo({op: 'rep_logout'}); });
 load().catch(() => {});
+const want = new URLSearchParams(location.search).get('open');
+if (/^[0-9a-f]{64}$/.test(want || '')) openRep(want);
 setInterval(() => { if (!document.hidden && list.length <= 50) load().catch(() => {}); }, 10000);
 headerLoop();
 </script>

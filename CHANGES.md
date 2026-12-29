@@ -1,5 +1,16 @@
 # Changes
 
+## 0.15.0 (2026-12-29)
+
+- Favourites: star and first place in contacts and direct messages, own filter. Kept by the node.
+- WiFi on the display, page System: search, choose, enter the password. Saved only if the connection works.
+- Rooms: login with the password, from the contact or from the conversation.
+- Measured values of sensors, repeaters and contacts.
+- Page Node, "Radio": statistics of the own node with the last 12 hours, and a search for repeaters nearby.
+- The way of a message: names of the repeaters, drawn on the map.
+- Note when the contact list of the node is full.
+- Repeaters, rooms and sensors have the same page for login, status and console.
+
 ## 0.14.3 (2026-12-29)
 
 - Status bar: clock, percentage and the other texts are in the middle of the bar, at the same height as the symbols.

@@ -26,15 +26,17 @@ CLI_MIN_VERSION = 14            # protocol version of firmware 1.18
 OK, ERR, CONTACTS_START, CONTACT, CONTACTS_END, SELF_INFO, MSG_SENT = 0, 1, 2, 3, 4, 5, 6
 DM, CHANNEL_MSG, CURR_TIME, NO_MORE, BATTERY, DEVICE_INFO = 7, 8, 9, 10, 12, 13
 DM_V3, CHANNEL_MSG_V3, CHANNEL_INFO, CHANNEL_DATA, FLOOD_SCOPE, CLI_REPLY = 16, 17, 18, 27, 28, 29
-CUSTOM_VARS, AUTO_ADD = 21, 25
+CUSTOM_VARS, STATS, AUTO_ADD = 21, 24, 25
 MESSAGES = (DM, CHANNEL_MSG, DM_V3, CHANNEL_MSG_V3)
 # notifications
 P_ADVERT, P_PATH, P_ACK, P_WAITING, P_TRACE, P_NEW_CONTACT, P_DELETED = 0x80, 0x81, 0x82, 0x83, 0x89, 0x8A, 0x8F
 P_LOGIN_OK, P_LOGIN_FAIL, P_STATUS = 0x85, 0x86, 0x87         # answers of a repeater
+P_TELEMETRY, P_CONTROL, P_FULL = 0x8B, 0x8E, 0x90              # measured values, answer to a search, contact list is full
 P_RADIO = 0x88                                                # every packet the radio of the node receives, as it is
 MAX_RADIO = 160                 # longest encrypted text that surely fits into P_RADIO (frames have 172 bytes in older firmware)
 
 CHAT, REPEATER, ROOM, SENSOR = 1, 2, 3, 4
+FAVOURITE = 1                   # lowest bit of the flags of a contact; the others are permissions
 TYPES = {CHAT: "Chat", REPEATER: "Repeater", ROOM: "Room", SENSOR: "Sensor"}
 ERRORS = {1: "not supported by this firmware", 2: "not found on the node", 3: "table of the node is full",
           4: "not possible right now", 5: "file error on the node", 6: "refused by the node (invalid value)"}
@@ -113,6 +115,8 @@ GET_SCOPE = b"\x40"
 GET_VARS = b"\x28"
 GET_AUTO_ADD = b"\x3b"
 REBOOT = b"\x13reboot"
+OWN_TELEMETRY = b"\x27\0\0\0"
+CORE, AIR, PACKETS = 0, 1, 2      # parts of the statistics
 
 
 def get_channel(idx):
@@ -276,6 +280,24 @@ def add_contact(key_hex, kind, name):
     return b"\x09" + unhex(key_hex) + bytes((kind, 0, 255)) + bytes(64) + pad(name, 31) + bytes(1 + 4 + 8)
 
 
+def set_flags(raw, flags):
+    """Contact as the node has sent it (P.CONTACT), with other flags. Without the time of the change: the node takes its own."""
+    return b"\x09" + raw[1:34] + bytes((flags,)) + raw[35:144]
+
+
+def telemetry_request(key_hex):
+    return OWN_TELEMETRY + unhex(key_hex)
+
+
+def discover(tag):
+    """All repeaters, rooms and sensors in direct reach shall answer."""
+    return bytes((0x37, 0x80, 1 << REPEATER | 1 << ROOM | 1 << SENSOR)) + struct.pack("<II", tag, 0)
+
+
+def get_stats(part):
+    return bytes((0x38, part))
+
+
 def set_scope(name):
     """Default region of flood messages; an empty name switches it off."""
     name = name.strip().lstrip("#")
@@ -360,7 +382,10 @@ def hops(path_len):
 
 
 def contact(d):
-    return {"key": hexs(d[1:33]), "type": d[33], "hops": hops(d[35]), "name": _text(d[100:132]), "seen": _u32(d, 132),
+    """path: the repeaters on the way to the contact, the first one first (start of their keys)"""
+    n, size = hops(d[35]) or 0, (d[35] >> 6) + 1
+    way = [hexs(d[36 + i * size:36 + (i + 1) * size]) for i in range(n)] if n * size <= 64 else []
+    return {"key": hexs(d[1:33]), "type": d[33], "flags": d[34], "path": way, "hops": hops(d[35]), "name": _text(d[100:132]), "seen": _u32(d, 132),
             "pos": position(d, 136), "mod": _u32(d, 144) if len(d) >= 148 else 0}
 
 
@@ -427,10 +452,10 @@ def is_channel_text(content, key, ts, text):
 
 
 def login_role(d):
-    """P_LOGIN_OK -> admin | read | guest. Old repeaters do not say it: try as administrator."""
+    """P_LOGIN_OK -> admin | write | read | guest. Old repeaters do not say it: try as administrator."""
     if d[1] & 1 or len(d) < 13:
         return "admin"
-    return "read" if d[12] & 3 else "guest"
+    return ("guest", "read", "write", "admin")[d[12] & 3]
 
 
 def repeater_status(d):
@@ -443,6 +468,69 @@ def repeater_status(d):
          "dup_direct", "dup_flood", "rx_air", "rx_errors")
     out = {k[i]: v[i] for i in range(len(k))}
     out["snr"] /= 4
+    out["posts"], out["pushed"] = out["rx_air"] & 0xFFFF, out["rx_air"] >> 16         # a room has these two numbers here instead
+    return out
+
+
+def _s8(b):
+    return b - 256 if b > 127 else b
+
+
+def stats(d):
+    """STATS -> dict with the values of this part; {} = unknown or too short"""
+    part = d[1] if len(d) > 1 else None
+    size, fmt, names = {CORE: (11, "<HIHB", ("battery", "uptime", "errors", "queue")),
+                        AIR: (14, "<hbbII", ("noise", "rssi", "snr", "air", "rx_air")),
+                        PACKETS: (30, "<IIIIIII", ("recv", "sent", "sent_flood", "sent_direct", "recv_flood", "recv_direct", "rx_errors"))}.get(part, (999, "", ()))
+    if len(d) < size:
+        return {}
+    v = struct.unpack(fmt, bytes(d[2:size]))
+    out = {names[i]: v[i] for i in range(len(names))}
+    if part == AIR:
+        out["snr"] /= 4
+    return out
+
+
+def found(d):
+    """P_CONTROL -> (tag, key, type, SNR here, dBm here, SNR there) of a node that answers a search, None = something else"""
+    if len(d) < 4 + 6 + 8 or d[4] >> 4 != 9:
+        return None
+    return _u32(d, 6), hexs(d[10:42]), d[4] & 15, _s8(d[1]) / 4, _s8(d[2]), _s8(d[5]) / 4
+
+
+# Measured values come in the format "Cayenne LPP": channel, type, value (big endian). type: (name, bytes per number, how many numbers,
+# signed, divisor, decimals, unit)
+LPP = {0: ("Digital input", 1, 1, 0, 1, 0, ""), 1: ("Digital output", 1, 1, 0, 1, 0, ""), 2: ("Analog input", 2, 1, 1, 100, 2, ""),
+       3: ("Analog output", 2, 1, 1, 100, 2, ""), 100: ("Value", 4, 1, 0, 1, 0, ""), 101: ("Brightness", 2, 1, 0, 1, 0, "lx"), 102: ("Presence", 1, 1, 0, 1, 0, ""),
+       103: ("Temperature", 2, 1, 1, 10, 1, "\u00b0C"), 104: ("Humidity", 1, 1, 0, 2, 1, "%"), 113: ("Acceleration", 2, 3, 1, 1000, 3, "g"),
+       115: ("Air pressure", 2, 1, 0, 10, 1, "hPa"), 116: ("Voltage", 2, 1, 0, 100, 2, "V"), 117: ("Current", 2, 1, 0, 1000, 3, "A"),
+       118: ("Frequency", 4, 1, 0, 1, 0, "Hz"), 120: ("Percentage", 1, 1, 0, 1, 0, "%"), 121: ("Altitude", 2, 1, 1, 1, 0, "m"),
+       125: ("Concentration", 2, 1, 0, 1, 0, "ppm"), 128: ("Power", 2, 1, 0, 1, 0, "W"), 130: ("Distance", 4, 1, 0, 1000, 3, "m"),
+       131: ("Energy", 4, 1, 0, 1000, 3, "kWh"), 132: ("Direction", 2, 1, 0, 1, 0, "\u00b0"), 133: ("Time", 4, 1, 0, 1, 0, ""),
+       134: ("Rotation", 2, 3, 1, 100, 2, "\u00b0/s"), 135: ("Colour", 1, 3, 0, 1, 0, ""), 136: ("Position", 3, 3, 1, 10000, 4, ""), 142: ("Switch", 1, 1, 0, 1, 0, "")}
+
+
+def telemetry(data):
+    """-> [(name, value with its unit, channel)]; stops at the first type it does not know, because its length is unknown."""
+    out, i = [], 0
+    while i + 2 < len(data) and data[i]:                        # channel 0 = end
+        t = LPP.get(data[i + 1])
+        if t is None or i + 2 + t[1] * t[2] > len(data):
+            break
+        name, size, count, signed, div, places, unit = t
+        nums = []
+        for k in range(count):
+            p = i + 2 + k * size
+            v = 0
+            for b in data[p:p + size]:
+                v = v << 8 | b
+            nums.append(v - (1 << size * 8) if signed and v >> size * 8 - 1 else v)
+        if data[i + 1] == 136:
+            text = "{:.4f}, {:.4f}, {:.0f} m".format(nums[0] / 10000, nums[1] / 10000, nums[2] / 100)
+        else:
+            text = " / ".join([("{:." + str(places) + "f}").format(n / div) if places else str(n) for n in nums]) + (" " + unit if unit else "")
+        out.append((name, text, data[i]))
+        i += 2 + size * count
     return out
 
 

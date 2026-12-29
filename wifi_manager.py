@@ -21,10 +21,21 @@ try:
     import network
 except ImportError:          # PC tests: only the pure helper functions (valid_ip, static_tuple)
     network = None
+import asyncio
 import time
 
 import app_info
+import live_state
 
+try:
+    import _thread
+except ImportError:
+    _thread = None
+
+
+BUSY = [False]           # a search or a change of the network is running: net_task must not interfere
+SCAN_S = 20
+JOIN_S = 20
 
 _static_active = False   # is the station running with a static IP address?
 
@@ -264,6 +275,167 @@ def sta_reconnect(cfg):
             sta.connect(ssid, w.get("password", ""))
     except Exception as e:
         print("STA reconnect error:", e)
+
+
+# ---- search and change of the network while running (display: wifi_page.py, web: /api/wifi-scan) ----
+def _scan_job(sta, out):
+    try:
+        out.append(sta.scan())
+    except Exception as e:
+        out.append(e)
+
+
+async def scan():
+    """-> [(name, dBm, open?)], the strongest first; OSError with the reason. The search of the firmware blocks for some seconds: it runs
+    in a thread, so that display, web server and watchdog go on."""
+    if network is None:
+        raise OSError("this device has no WiFi")
+    if BUSY[0]:
+        raise OSError("WiFi is busy, please try again")
+    BUSY[0] = True
+    sta, out, was_active = network.WLAN(network.STA_IF), [], True
+    try:
+        was_active = sta.active()
+        sta.active(True)
+        if was_active and not sta.isconnected():
+            try:
+                sta.disconnect()                # while it tries to connect, the chip refuses to search
+            except Exception:
+                pass
+            await asyncio.sleep(0.2)
+        try:
+            _thread.stack_size(8192)
+        except Exception:                       # CPython wants more
+            pass
+        try:
+            _thread.start_new_thread(_scan_job, (sta, out))
+        except Exception:                       # no threads, or no memory for one
+            _scan_job(sta, out)
+        t0 = live_state.ticks_ms()
+        while not out:
+            if live_state.ticks_diff(live_state.ticks_ms(), t0) > SCAN_S * 1000:
+                was_active = True               # the thread still uses it
+                raise OSError("no answer from the WiFi chip")
+            await asyncio.sleep(0.05)
+        if isinstance(out[0], Exception):
+            raise OSError(str(out[0]) or "error")
+        best = {}
+        for n in out[0]:
+            try:
+                name = bytes(n[0]).decode()
+            except (UnicodeError, ValueError):
+                continue
+            if name and (name not in best or n[3] > best[name][0]):
+                best[name] = n[3], n[4] == 0
+        return sorted([(k, v[0], v[1]) for k, v in best.items()], key=lambda x: -x[1])
+    finally:
+        BUSY[0] = False
+        if not was_active:
+            try:
+                sta.active(False)
+            except Exception:
+                pass
+
+
+def _dhcp(sta):
+    global _static_active
+    if _static_active:
+        try:
+            sta.ifconfig("dhcp")
+        except Exception as e:
+            print("WiFi: back to DHCP failed:", e)
+        _static_active = False
+
+
+async def join(cfg, ssid, password, save_now):
+    """Connects to another network at once and saves it only if that works; otherwise back to the old one. -> (ok, text)"""
+    global _static_active
+    if network is None:
+        return False, "this device has no WiFi"
+    if BUSY[0]:
+        return False, "WiFi is busy, please try again"
+    BUSY[0] = True
+    old = cfg.get("wifi") or {}
+    sta = network.WLAN(network.STA_IF)
+    was_active = sta.active()
+    ok, why = False, "No connection"
+    try:
+        sta.active(True)
+        _no_power_save(sta)
+        try:
+            sta.disconnect()
+        except Exception:
+            pass
+        await asyncio.sleep(0.4)
+        # a static address belongs to the network it was entered for
+        static = dict(old.get("static") or {})
+        if ssid != old.get("ssid"):
+            static["enabled"] = False
+        fixed = static_tuple(static) if static.get("enabled") else None
+        if fixed:
+            sta.ifconfig(fixed)
+            _static_active = True
+        else:
+            _dhcp(sta)
+        sta.connect(ssid, password)
+        t0 = live_state.ticks_ms()
+        while True:
+            await asyncio.sleep(0.2)
+            s = live_state.ticks_diff(live_state.ticks_ms(), t0) // 1000
+            if sta.isconnected() and sta.ifconfig()[0] != "0.0.0.0":
+                ok = True
+                break
+            st = sta.status()
+            if s >= 4 and st == getattr(network, "STAT_WRONG_PASSWORD", -1):
+                why = "Wrong password"
+                break
+            if s >= JOIN_S:
+                why = "The network was not found" if st == getattr(network, "STAT_NO_AP_FOUND", -1) else "No connection: wrong password, or out of reach"
+                break
+        if ok:
+            ip = sta.ifconfig()[0]
+            cfg["wifi"] = dict(old, mode="sta", ssid=ssid, password=password, static=static)
+            live_state.STATE["net"].update(mode="sta", ip=ip, ssid=ssid, sta_ok=True, fallback=False)
+            stop_ap()
+            try:
+                save_now()
+            except OSError as e:
+                return False, "Connected, but it could not be saved ({})".format(e)
+            return True, "Connected, address {}".format(ip)
+    except Exception as e:                      # do not print the arguments: the password
+        why = "WiFi error: {}".format(e)
+    finally:
+        if not ok:
+            _back_to(cfg, sta, was_active)
+        BUSY[0] = False
+    return False, why
+
+
+def _back_to(cfg, sta, was_active):
+    """After a failed change: the old network again, as far as there was one."""
+    global _static_active
+    try:
+        sta.disconnect()
+    except Exception:
+        pass
+    w = cfg.get("wifi") or {}
+    if live_state.STATE["net"].get("mode") == "sta" and w.get("ssid"):
+        st = w.get("static") or {}
+        fixed = static_tuple(st) if st.get("enabled") else None
+        try:
+            if fixed:
+                sta.ifconfig(fixed)
+                _static_active = True
+            else:
+                _dhcp(sta)
+        except Exception as e:
+            print("WiFi: static address:", e)
+        sta_reconnect(cfg)
+    elif not was_active:
+        try:
+            sta.active(False)
+        except Exception:
+            pass
 
 
 def station_count():
