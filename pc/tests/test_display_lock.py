@@ -63,7 +63,7 @@ def test_unlock_and_lock_again(closed, now):
     tx = render(L.PAGE, cfg)
     assert "Display locked" in tx and "Enter the PIN" in tx and {"1", "9", "0", "OK", "Del"} <= set(tx)
     assert pad(cfg, "2", "4", "6", "DEL", "6", "8") is True
-    assert render(L.PAGE, cfg, False) == []          # dots only, no digits
+    assert render(L.PAGE, cfg, False) == ["8"]       # only the key that lights up, what was typed is shown as dots
     assert pad(cfg, "OK") == ("goto", "contacts") and not L.locked(cfg) and L._S["text"] == ""
     now[0] += 5 * 60000 - 1
     assert not L.check(cfg)
@@ -72,6 +72,20 @@ def test_unlock_and_lock_again(closed, now):
     assert not L.check(cfg)
     now[0] += 1
     assert L.check(cfg) and L.locked(cfg)
+
+
+def test_pressed_key_lights_up(closed, now):
+    cfg, _m = closed
+    L.gate("chats", cfg)
+    render(L.PAGE, cfg)
+    for k in ("5", "DEL", "OK"):                    # OK without digits, too
+        i = L.KEYS.index(k)
+        screens.REFRESH_AT[0] = None
+        assert pad(cfg, k) is True and screens.REFRESH_AT[0] == now[0] + 150
+        render(L.PAGE, cfg, False)
+        assert [n for n in range(12) if L._DRAWN[n]] == [i]
+        render(L.PAGE, cfg, False)                  # the refresh after 150 ms
+        assert not any(L._DRAWN[n] for n in range(12))
 
 
 def test_wrong_pins_have_to_wait(closed, now):

@@ -29,7 +29,7 @@ PAD_IDLE_MS = 30000                 # keypad without a touch: back to the clock
 WHO = "display"                     # name for the failed attempts in auth
 KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "DEL", "0", "OK")
 
-_S = {"open": False, "last": 0, "awake": True, "want": "clock", "text": "", "wrong": False, "pad": False}
+_S = {"open": False, "last": 0, "awake": True, "want": "clock", "text": "", "wrong": False, "pad": False, "pressed": None}
 _PIN = [None]                       # content of lock.json, {} = no PIN
 _DRAWN = {}
 
@@ -126,7 +126,7 @@ def gate(name, cfg):
     _S["pad"] = name != "clock" and locked(cfg)
     if not _S["pad"]:
         return name
-    _S.update(want=name, text="", wrong=False)
+    _S.update(want=name, text="", wrong=False, pressed=None)
     return PAGE
 
 
@@ -235,16 +235,22 @@ def draw(d, full):
         d.text(note[0], x, y + 184, note[1], size="small", bg=disp.BLACK)
         yield
     for i, k in enumerate(KEYS):
-        if _new(i, 1):
+        on = k == _S["pressed"]
+        if _new(i, on):
             bx, by, bw, bh = PAD[i]
-            fill = disp.ACCENT if k == "OK" else disp.BUTTON if len(k) == 1 else gfx.CARD
+            if k == "OK":
+                fill = disp.FG if on else disp.ACCENT
+            else:
+                fill = disp.ACCENT if on else disp.BUTTON if len(k) == 1 else gfx.CARD
             d.round_rect(bx, by, bx + bw, by + bh, 14, fill)
             d.text_middle("Del" if k == "DEL" else k, bx + bw // 2, by + bh // 2,
-                          gfx.ink(fill) if k == "OK" else disp.FG, size="medium")
+                          gfx.ink(fill) if on or k == "OK" else disp.FG, size="medium")
             yield
+    _S["pressed"] = None                # the next refresh (screens._released) takes the highlight away again
 
 
 def _press(k):
+    _S["pressed"] = k
     if k == "OK":
         return _unlock()
     if auth.locked_s(WHO):

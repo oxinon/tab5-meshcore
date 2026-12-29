@@ -284,6 +284,13 @@ def on_nav(name):
         f(name)
 
 
+def _released(r):
+    """Keypad: soon after a press draw the key as usual again."""
+    if r is True:
+        REFRESH_AT[0] = hal.ticks_add(hal.ticks_ms(), 150)
+    return r
+
+
 def resumable(name):
     """May a refresh of this page be interrupted without drawing it completely again?"""
     return name == display_lock.PAGE or name in getattr(app_screens, "RESUMABLE", ())
@@ -597,7 +604,7 @@ def key(name, k, cfg):
             n = int(k[1:]) - 1
             return ("goto", lst[n]) if n < len(lst) else False
         if name == display_lock.PAGE:
-            return display_lock.key(k)
+            return _released(display_lock.key(k))
         if name == "clock" or name in SYSTEM_TAIL:
             return False
         return app_screens.key(name, k)
@@ -613,7 +620,7 @@ def touch(name, x, y, cfg):
         return False
     try:
         if name == display_lock.PAGE:
-            return display_lock.touch(x, y)
+            return _released(display_lock.touch(x, y))
         if name == "clock":
             split = ((cfg.get("widgets") or {}).get("clock") or {}).get("split", True)
             return app_screens.touch_clock(x, y, display_lock.locked(cfg)) if split else False

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.14.2 (2026-12-29)
+
+- Display lock: the key that was touched lights up for a moment, like on the on-screen keyboard.
+
 ## 0.14.1 (2026-12-29)
 
 - Status bar: Bluetooth symbol between WiFi and battery. Green = connected to the node, yellow = connecting or searching, grey and crossed out = off.
