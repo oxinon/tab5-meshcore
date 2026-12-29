@@ -225,7 +225,7 @@ def test_api_writing_without_connection(loaded):
 def test_settings(loaded):
     cfg, m = loaded
     st, d = api("POST", "/api/app", {"node": {"host": " http://node.local:5001/x "}, "chat": {"days": 30, "names": " Bob ,, Ben", "beep_dm": False}})
-    assert st == 200 and d["node"] == {"host": "node.local", "port": 5001, "via": "lan"}
+    assert st == 200 and d["node"] == {"host": "node.local", "port": 5001, "via": "lan", "bt_addr": "", "bt_type": 0, "bt_name": "", "bt_pin_set": False}
     assert d["chat"]["names"] == "Bob, Ben" and d["chat"]["beep_mention"] is True and m.names == ("Bob", " Ben") and m.days == 30
     assert m._target == ("node.local", 5001) and m._restart
     for bad in ({"node": {"host": "a b"}}, {"node": {"host": "x", "port": 0}}, {"node": 1}, {"chat": {"days": 0}}, {"chat": {"days": True}},

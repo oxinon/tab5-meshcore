@@ -5,7 +5,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 
 ## Structure
 
-- `mesh_proto.py`: protocol, only bytes in and out. `mesh_link.py`: connection over TCP or USB, one command at a time. `mesh.py`: sessions, channels, contacts,
+- `mesh_proto.py`: protocol, only bytes in and out. `mesh_link.py`: connection over TCP, USB or Bluetooth, one command at a time. `mesh.py`: sessions, channels, contacts,
   messages, actions (return `(ok, text)`). `repeater.py`: repeaters by radio (login, status, console), one request at a time.
   `node_settings.py`: settings of the node, one table for display and browser; a new setting is one line there plus reading and writing it.
   `mesh_store.py`: messages in memory and in `messages.jsonl`. `mesh_text.py`: decoding, umlauts, wrapping.
@@ -14,6 +14,8 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
   `screens._arrange`, `app_screens.arrange` and `keyboard.arrange`. No fixed coordinates in the pages: every new place goes there, for both positions.
 - `display_lock.py`: PIN for all pages except the clock. Every change of the page in `main.display_task` goes through `go()`, which asks `gate()`.
 - `levels.py`: brightness (also while locked) and volume; `apply()` in the loop of `main.display_task`.
+- `ble_port.py`: Bluetooth (search, pairing with the PIN, connection to a node), used by `mesh_link.BleLink`. Events only remember, the loop does the rest.
+  `pc/fake_bluetooth.py` is the radio for tests. The PIN is in `SECRET_KEYS`, no answer contains it.
 - `usb_port.py`: who uses the USB-A socket, the node (`mesh_link.UsbLink`) or the keyboard. Only one of them at a time.
 - `usb_keyboard.py`: keys of a USB keyboard (module `usbhost` of the firmware) into `KEYS`, handled by `screens.key` / `app_screens.key`.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).

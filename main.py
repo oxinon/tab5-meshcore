@@ -497,9 +497,11 @@ try:
     asyncio.run(main())
 except KeyboardInterrupt:
     lan_guard.watchdog_relax()                 # Ctrl+C for installing: the watchdog must not trigger
+    hal.before_reset()
     print("stopped (Ctrl-C)")
 except Exception as e:
     lan_guard.watchdog_relax()
+    hal.before_reset()
     import sys
     print("=" * 40)
     print("main() aborted with an error:")

@@ -2,10 +2,15 @@
 <div class="card">
 <div class="cardhead"><h2>Connection</h2></div>
 <div class="row">
-  <div><label for="n_via">Connected by</label><select id="n_via" onchange="showVia()"><option value="lan">Network (WiFi firmware)</option><option value="usb">USB-A socket of the Tab5 (USB firmware)</option></select></div>
+  <div><label for="n_via">Connected by</label><select id="n_via" onchange="showVia()"><option value="lan">Network (WiFi firmware)</option><option value="usb">USB-A socket of the Tab5 (USB firmware)</option><option value="bt">Bluetooth</option></select></div>
   <div class="v_lan"><label for="n_host">Address of the node</label><input id="n_host" maxlength="80" placeholder="192.168.1.50" autocapitalize="none" spellcheck="false" data-noi18n></div>
   <div class="v_lan"><label for="n_port">Port</label><input id="n_port" type="number" min="1" max="65535" value="5000"></div>
+  <div class="v_bt"><label for="n_bt">Node</label><select id="n_bt" onchange="showPin()" data-noi18n></select></div>
+  <div class="v_bt"><label for="n_pin">PIN</label><input id="n_pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-noi18n></div>
 </div>
+<div class="v_bt" style="margin:8px 0"><button type="button" id="n_find" onclick="findNodes()">Search for nodes</button> <span id="b_msg" class="muted"></span></div>
+<div class="hint v_bt">MeshCore node with Bluetooth, in the same room. Its PIN is on its display, or set in its settings. Only one device at a time can use the Bluetooth of the node: disconnect the phone app, otherwise the search does not find it. The PIN is stored on the Tab5, not encrypted.</div>
+<div class="hint v_btold" style="color:var(--serious)">The firmware of this Tab5 is too old for Bluetooth, it needs bms7 or later.</div>
 <div class="hint v_usb">MeshCore node with the companion firmware for USB, plugged directly into the USB-A socket, without a USB hub. A USB keyboard cannot be used at the same time. The Tab5 supplies the node with power.</div>
 <div class="hint v_old" style="color:var(--serious)">The firmware of this Tab5 is too old for a node at the USB socket, it needs bms6 or later.</div>
 <div class="hint v_lan">MeshCore node with the companion firmware for WiFi, port 5000. It serves only one network client at a time: close the chat on the PC. The phone app over Bluetooth works in parallel.</div>
@@ -133,13 +138,31 @@ const SET = {
   async action(k) { const r = await postJSON('/api/node', {op: 'setting', key: k, value: 1}); $('s_msg').textContent = t(r.data.msg || 'Error'); },
   async toggle() { const f = $('s_form'); if (f.hidden) f.hidden = !await SET.load(); else { f.hidden = true; $('s_msg').textContent = ''; } $('s_open').textContent = t(f.hidden ? 'Settings' : 'Close'); }
 };
-let usbOk = true;
+let usbOk = true, btOk = true, btNow = {}, btNodes = [];
 function showVia() {
-  const usb = $('n_via').value === 'usb', on = (c, v) => document.querySelectorAll(c).forEach(e => { e.style.display = v ? '' : 'none'; });
-  on('.v_lan', !usb); on('.v_usb', usb); on('.v_old', usb && !usbOk);
+  const via = $('n_via').value, usb = via === 'usb', bt = via === 'bt', on = (c, v) => document.querySelectorAll(c).forEach(e => { e.style.display = v ? '' : 'none'; });
+  on('.v_lan', via === 'lan'); on('.v_usb', usb); on('.v_old', usb && !usbOk); on('.v_bt', bt); on('.v_btold', bt && !btOk);
+}
+function showNodes() {
+  const list = btNodes.slice();
+  if (btNow.addr && !list.some(n => n.addr === btNow.addr)) list.unshift(btNow);
+  const old = $('n_bt').value;
+  $('n_bt').innerHTML = list.length ? list.map(n => '<option value="' + esc(n.addr) + '">' + esc(n.name || n.addr) + (n.rssi == null ? '' : ' (' + n.rssi + ' dBm)') + '</option>').join('') : '<option value="">' + esc(t('Search first')) + '</option>';
+  if (list.some(n => n.addr === old)) $('n_bt').value = old;
+  showPin();
+}
+function showPin() { $('n_pin').placeholder = btNow.pin && $('n_bt').value === btNow.addr ? t('unchanged') : ''; }
+async function findNodes() {
+  $('n_find').disabled = true; $('b_msg').textContent = t('Searching …');
+  try {
+    const r = await postJSON('/api/node', {op: 'bt_scan'});
+    if (r.data.ok) { btNodes = r.data.nodes; showNodes(); if (btNodes.length) { $('n_bt').value = btNodes[0].addr; showPin(); } }
+    $('b_msg').textContent = !r.data.ok ? trServer(r.data.msg || 'Error') : btNodes.length ? t('{n} found', {n: btNodes.length}) : t('No node found. One that is connected is not visible.');
+  } catch (e) { $('b_msg').textContent = t('Error'); }
+  $('n_find').disabled = false;
 }
 function fill(d) {
-  usbOk = d.usb; $('n_via').value = d.node.via || 'lan'; showVia();
+  usbOk = d.usb; btOk = d.bt; btNow = {addr: d.node.bt_addr, type: d.node.bt_type, name: d.node.bt_name, pin: d.node.bt_pin_set}; $('n_pin').value = ''; showNodes(); $('n_via').value = d.node.via || 'lan'; showVia();
   $('n_host').value = d.node.host; $('n_port').value = d.node.port;
   $('o_dm').checked = d.chat.beep_dm; $('o_me').checked = d.chat.beep_mention; $('o_ch').checked = d.chat.beep_channel;
   $('o_names').value = d.chat.names; $('o_days').value = d.chat.days; $('o_layout').value = d.chat.layout;
@@ -147,9 +170,14 @@ function fill(d) {
 async function save(body, el) {
   const r = await postJSON('/api/app', body);
   if (r.ok) { fill(r.data); $(el).textContent = t('Saved – active immediately.'); setTimeout(poll, 1500); }
-  else $(el).textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+  else $(el).textContent = t('Error while saving: {e}', {e: trServer(r.data.msg || '?')});
 }
-function saveNode() { save({node: {host: $('n_host').value.trim(), port: +$('n_port').value, via: $('n_via').value}}, 'n_msg'); }
+function saveNode() {
+  const node = {host: $('n_host').value.trim(), port: +$('n_port').value, via: $('n_via').value};
+  const b = [...btNodes, btNow].find(n => n.addr && n.addr === $('n_bt').value);
+  if (node.via === 'bt' && b) Object.assign(node, {bt_addr: b.addr, bt_type: b.type, bt_name: b.name, bt_pin: $('n_pin').value.trim()});
+  save({node}, 'n_msg');
+}
 function saveChat() { save({chat: {beep_dm: $('o_dm').checked, beep_mention: $('o_me').checked, beep_channel: $('o_ch').checked, names: $('o_names').value, days: +$('o_days').value, layout: $('o_layout').value}}, 'o_msg'); }
 (async () => { try { fill(await getJSON('/api/app')); } catch (e) { } poll(); setInterval(poll, 3000); })();
 headerLoop();

@@ -29,7 +29,7 @@ async def main():
     node = await fake_node.FakeNode().start()
     fake_node.demo_messages(node)
     cfg = config_store.load_config()
-    cfg["app"]["node"] = {"host": "127.0.0.1", "port": node.port}
+    cfg["app"]["node"].update(host="127.0.0.1", port=node.port)
     upright = "--upright" in sys.argv
     d = disp.Display()
     if upright:
@@ -112,6 +112,14 @@ async def main():
     A.on_nav("node")
     await m.trace()
     shot("8_node", "node")
+    A._open_connection()
+    A.S["con"]["nodes"] = [{"addr": "01:02:03:04:05:06", "type": 0, "name": "MeshCore-Garden", "rssi": -58}, {"addr": "01:02:03:04:05:07", "type": 0, "name": "MeshCore-Büro", "rssi": -81}]
+    shot("26_connection", "node")
+    A.S["con"].update(pick=A.S["con"]["nodes"][0], text="1234")
+    A.KB.reset("Connect", shift=False)
+    A.KB.signs = True
+    shot("27_connection_pin", "node")
+    A.S["con"] = None
     A._open_settings()
     while A.S["set"]["busy"]:
         await asyncio.sleep(0.05)

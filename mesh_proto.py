@@ -56,6 +56,11 @@ def frame(data):
     return b"<" + struct.pack("<H", len(data)) + data
 
 
+def node_frame(data):
+    """The same in the direction from the node."""
+    return b">" + struct.pack("<H", len(data)) + data
+
+
 class Parser:
     """Collects received bytes and returns complete frames."""
 

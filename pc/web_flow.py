@@ -16,7 +16,7 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
 B = "https://127.0.0.1:8469"
 
 
-async def flow(c, g, node, dialogs):
+async def flow(c, g, node, dialogs, errs):
     async def shot(name):
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
@@ -29,6 +29,21 @@ async def flow(c, g, node, dialogs):
     await g.click("button[onclick='saveNode()']")
     await g.wait_for_function("/USB-Buchse die Firmware bms6/.test(document.querySelector('#n_tab').textContent)", timeout=15000)
     await shot("node_usb")
+    await g.select_option("#n_via", "bt")
+    assert await g.is_visible(".v_btold") and await g.is_visible("#n_pin") and not await g.is_visible("#n_port") and not await g.is_visible(".v_usb")
+    await g.click("#n_find")
+    await g.wait_for_function("/Bluetooth braucht auf dem Tab5 die Firmware bms7/.test(document.querySelector('#b_msg').textContent)")
+    await g.click("button[onclick='saveNode()']")
+    await g.wait_for_function("/zuerst den Node suchen/.test(document.querySelector('#n_msg').textContent)")
+    assert "400" in errs.pop()                                                      # refused, as intended
+    # as if one had been found
+    await g.evaluate("btNodes = [{addr: '01:02:03:04:05:06', type: 0, name: 'MeshCore-<b>Test', rssi: -58}]; btOk = true; showVia(); showNodes()")
+    assert await g.inner_text("#n_bt") == "MeshCore-<b>Test (-58 dBm)"
+    await g.fill("#n_pin", "246813")
+    await shot("node_bluetooth")
+    await g.click("button[onclick='saveNode()']")
+    await g.wait_for_function("document.querySelector('#n_pin').placeholder === 'unverändert' && document.querySelector('#n_pin').value === ''")
+    await g.wait_for_function("/bms7/.test(document.querySelector('#n_tab').textContent)", timeout=15000)
     await g.select_option("#n_via", "lan")
     await g.fill("#n_host", "127.0.0.1")
     await g.fill("#n_port", str(node.port))
@@ -270,7 +285,7 @@ async def main():
                 dialogs.append(x.message)
                 await x.accept()
             g.on("dialog", dialog)
-            await flow(c, g, node, dialogs)
+            await flow(c, g, node, dialogs, errs)
             await b.close()
         assert not errs, errs
         print("OK")

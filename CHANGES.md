@@ -1,5 +1,17 @@
 # Changes
 
+## 0.14.1 (2026-12-29)
+
+- Status bar: Bluetooth symbol between WiFi and battery. Green = connected to the node, yellow = connecting or searching, grey and crossed out = off.
+- Status bar: the symbols keep their places. Before, they moved when the percentage of the battery changed its number of digits.
+
+## 0.14.0 (2026-12-28)
+
+- Node over Bluetooth, as a third way next to the network and the USB socket: search for nodes in reach, choose one and enter its PIN, on the display (page Node,
+  "Connection") and in the browser. The Tab5 connects by itself again after an interruption or a restart. Needs tab5-firmware bms7 or later and an up-to-date
+  radio chip, see README.
+- On the display one can switch between network, USB and Bluetooth.
+
 ## 0.13.0 (2026-12-28)
 
 - Browser, page System, "Brightness & volume": sliders for the brightness of the display, its brightness while locked and the volume of the sounds.

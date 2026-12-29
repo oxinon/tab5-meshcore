@@ -11,6 +11,7 @@ Rule: nothing blocks longer than ~20 ms at a time (one asyncio loop for display,
 
 import asyncio
 
+import ble_port
 import config_store
 import hal
 import mesh
@@ -27,14 +28,16 @@ from mesh_link import LinkError
 
 DEFAULT_CONFIG = {
     "node": {"host": "", "port": 5000,      # MeshCore node with WiFi companion firmware; empty = off
-             "via": "lan"},                 # lan | usb = node with USB companion firmware at the USB-A socket
+             "via": "lan",                  # lan | usb = node with USB companion firmware at the USB-A socket | bt = Bluetooth
+             "bt_addr": "", "bt_type": 0,   # node for Bluetooth: address, 0 public or 1 random
+             "bt_name": "", "bt_pin": ""},
     "chat": {"beep_dm": True, "beep_mention": True, "beep_channel": False,
              "names": "",                   # further names that count as a mention, separated by commas
              "days": 90,                    # older messages are deleted
              "layout": "de"},               # keyboard on the display and at the USB socket: de | us
 }
 FREE_KEYS = ()
-SECRET_KEYS = ()
+SECRET_KEYS = ("bt_pin",)
 OPEN_GET = ()
 ADMIN_GET = ("/api/repeater", "/api/node")  # the console may show passwords, the settings the position
 OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
@@ -74,6 +77,8 @@ def node_address(cfg):
     n = _node(cfg)
     if n.get("via") == "usb":
         return "USB socket"
+    if n.get("via") == "bt":
+        return "Bluetooth, {}".format(n.get("bt_name") or n["bt_addr"])
     return "{}:{}".format(n["host"], n["port"]) if n["host"] else ""
 
 
@@ -113,7 +118,8 @@ def setup(cfg, save_now):
 
 def _configure():
     n, c = _node(CFG), _chat(CFG)
-    host, port = (mesh.USB, 0) if n.get("via") == "usb" else (n["host"], n["port"])
+    via = n.get("via")
+    host, port = (mesh.USB, 0) if via == "usb" else (mesh.BT, (n["bt_type"], n["bt_addr"], n["bt_pin"])) if via == "bt" else (n["host"], n["port"])
     M.configure(host, port, [x for x in c["names"].split(",") if x.strip()], c["days"])
 
 
@@ -174,7 +180,8 @@ def data():
 # ---------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------
-def check_node(n):
+def check_node(n, old=None):
+    """old: settings so far; they provide what is missing about Bluetooth, above all the PIN, which no browser gets to see"""
     if not isinstance(n, dict):
         raise ValueError("node: object expected")
     host, port = str(n.get("host") or "").strip(), n.get("port", 5000)
@@ -192,9 +199,47 @@ def check_node(n):
     if not 1 <= port <= 65535:
         raise ValueError("The port must be between 1 and 65535")
     via = n.get("via", "lan")
-    if via not in ("lan", "usb"):
-        raise ValueError("node: via must be lan or usb")
-    return {"host": host, "port": port, "via": via}
+    if via not in ("lan", "usb", "bt"):
+        raise ValueError("node: via must be lan, usb or bt")
+    out = {"host": host, "port": port, "via": via}
+    out.update(_check_bt(n, old or {}))
+    if via == "bt" and not (out["bt_addr"] and out["bt_pin"]):
+        raise ValueError("Search for the node first and enter its PIN" if not out["bt_addr"] else "The PIN of the node has 6 digits")
+    return out
+
+
+def _check_bt(n, old):
+    old = {k: old.get(k, v) for k, v in DEFAULT_CONFIG["node"].items() if k.startswith("bt_")}
+    addr = str(n.get("bt_addr", old["bt_addr"]) or "").upper()
+    parts = addr.split(":")
+    if addr and (len(parts) != 6 or any([len(p) != 2 or any([c not in "0123456789ABCDEF" for c in p]) for p in parts])):
+        raise ValueError("The Bluetooth address is not valid")
+    same = addr == old["bt_addr"]
+    kind = n.get("bt_type", old["bt_type"] if same else 0)
+    if kind not in (0, 1):
+        raise ValueError("The Bluetooth address is not valid")
+    pin = str(n.get("bt_pin") or "").strip() or (old["bt_pin"] if same else "")
+    if pin and (len(pin) != 6 or any([c not in "0123456789" for c in pin])):
+        raise ValueError("The PIN of the node has 6 digits")
+    return {"bt_addr": addr, "bt_type": int(kind), "bt_name": mesh_text.clean(str(n.get("bt_name", old["bt_name"] if same else "") or ""))[:48], "bt_pin": pin}
+
+
+def _settings_json():
+    """For the browser: without the PIN."""
+    n = dict(_node(CFG))
+    n["bt_pin_set"] = bool(n.pop("bt_pin", ""))
+    return {"node": n, "chat": _chat(CFG), "usb": usb_port.supported(), "bt": ble_port.supported()}
+
+
+async def bt_scan():
+    """-> (list of nodes, "") or (None, reason)"""
+    try:
+        found = await ble_port.scan()
+    except ble_port.BleError as e:
+        return None, str(e)
+    for n in found:
+        n["name"] = mesh_text.clean(mesh_text.decode(n["name"])) or n["addr"]
+    return found, ""
 
 
 def check_chat(c, old):
@@ -223,7 +268,7 @@ def validate(new_cfg):
     if not isinstance(a, dict):
         return
     if "node" in a:
-        a["node"] = check_node(a["node"])
+        a["node"] = check_node(a["node"], _node(CFG or {}))
     if "chat" in a:
         a["chat"] = check_chat(a["chat"], _chat(CFG or {}))
 
@@ -380,7 +425,7 @@ async def route(method, route, q, body, writer, headers):
                 ok, msg = False, str(e)
             await ws.json_response(writer, dict(node_settings.to_json(M), ok=True) if ok else {"ok": False, "msg": msg})
         elif route == "/api/app":
-            await ws.json_response(writer, {"node": _node(CFG), "chat": _chat(CFG), "usb": usb_port.supported()})
+            await ws.json_response(writer, _settings_json())
         else:
             return False
         return True
@@ -391,6 +436,10 @@ async def route(method, route, q, body, writer, headers):
         await _save(d, writer, ws)
         return True
     cid = str(d.get("id") or "")
+    if route == "/api/node" and d.get("op") == "bt_scan":
+        found, msg = await bt_scan()
+        await ws.json_response(writer, {"ok": False, "msg": msg} if found is None else {"ok": True, "nodes": found})
+        return True
     if route == "/api/node" and d.get("op") == "channel_share":
         await _share(M.chat_name(cid), M.channel_link(cid), "The channel does not exist any more", writer, ws)
         return True
@@ -434,13 +483,10 @@ async def _share(name, link, missing, writer, ws):
     await ws.json_response(writer, {"ok": True, "name": name, "text": link, "qr": ["".join([chr(48 + b) for b in r]) for r in rows]})
 
 
-async def _save(d, writer, ws):
-    new = {"app": {k: d[k] for k in ("node", "chat") if k in d}}
-    try:
-        validate(new)
-    except ValueError as e:
-        await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
-        return
+def store(new):
+    """Checks and saves {"node": ..., "chat": ...}, from the browser or the display. -> "" or the reason; ValueError if not valid"""
+    new = {"app": {k: new[k] for k in ("node", "chat") if k in new}}
+    validate(new)
     a = CFG.setdefault("app", {})
     old = dict(a)
     a.update(new["app"])
@@ -449,8 +495,19 @@ async def _save(d, writer, ws):
     except OSError as e:                # flash full: do not accept what would be gone after a restart
         a.clear()
         a.update(old)
-        await ws.json_response(writer, {"ok": False, "msg": "could not be saved ({})".format(e)}, status=500)
-        return
+        return "could not be saved ({})".format(e)
     _configure()
     _changed()
-    await ws.json_response(writer, {"ok": True, "node": _node(CFG), "chat": _chat(CFG), "usb": usb_port.supported()})
+    return ""
+
+
+async def _save(d, writer, ws):
+    try:
+        msg = store(d)
+    except ValueError as e:
+        await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
+        return
+    if msg:
+        await ws.json_response(writer, {"ok": False, "msg": msg}, status=500)
+        return
+    await ws.json_response(writer, dict(_settings_json(), ok=True))

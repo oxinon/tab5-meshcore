@@ -102,7 +102,7 @@ def test_wrong_device_and_old_firmware(tmp_path, usb):
 
 def test_settings():
     c = {"app": {"node": app.check_node({"via": "usb"})}}
-    assert c["app"]["node"] == {"host": "", "port": 5000, "via": "usb"} and app.node_address(c) == "USB socket"
+    assert c["app"]["node"] == dict(app.DEFAULT_CONFIG["node"], via="usb") and app.node_address(c) == "USB socket"
     assert app.check_node({"host": "1.2.3.4"})["via"] == "lan"
     with pytest.raises(ValueError):
-        app.check_node({"via": "bluetooth"})
+        app.check_node({"via": "serial"})

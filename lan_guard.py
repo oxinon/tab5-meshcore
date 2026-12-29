@@ -234,6 +234,7 @@ async def run(get_cfg):
             except Exception:
                 pass
             await hal.sleep_ms(500)
+            hal.before_reset()
             machine.reset()
 
 

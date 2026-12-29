@@ -50,6 +50,7 @@ S = {"scan": None,                          # reading a QR code: {"what": channe
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
      "rep": None,                           # managing the open contact, a repeater: {"tab": status | console, "text", "typing"}
      "set": None,                           # settings of the node: {"tab", "key": open setting or None, "text", "busy", "note"}
+     "con": None,                           # connection to the node: {"nodes", "pick": chosen node or None, "text", "busy", "note"}
      "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code, "me" = own contact
 DRAFTS = {}
 HITS = []                                   # (y, height, message) of the open conversation
@@ -62,7 +63,7 @@ def arrange(portrait):
     global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
     global TITLE_W, QR_BTN, DEL_BTN, OLDER, NEWER, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W, N_FIELD, N_KINDS, N_SCAN, N_CREATE, N_TEXT
     global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY
-    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, NODE_SET, SET_TABS, SET_Y, SET_COLS, R_TABS, R_TITLE, M_W, M_H, M_BTN
+    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, NODE_SET, NODE_CON, CON_KINDS, CON_FIND, CON_Y, SET_TABS, SET_Y, SET_COLS, R_TABS, R_TITLE, M_W, M_H, M_BTN
     keyboard.arrange(portrait)
     PORTRAIT = bool(portrait)
     W, NAV_Y = (720, 1124) if portrait else (1280, 636)
@@ -124,11 +125,13 @@ def arrange(portrait):
         NODE_BOXES = [(16 + i * 209, 540, 200, 72) for i in range(6)]
     # settings of the node: its button on the page, tabs, first row or option, options side by side
     if portrait:
-        NODE_SET = (16, NAV_Y - 254, 688, 72)
+        NODE_CON, NODE_SET = (16, NAV_Y - 254, 340, 72), (364, NAV_Y - 254, 340, 72)
+        CON_KINDS, CON_FIND, CON_Y = [(x, TOP + 70, w, 58) for x, w in three], (16, TOP + 136, 688, 58), TOP + 206
         SET_TABS = [(16 + i * 174, TOP + 70, 166, 54) for i in range(4)]
         SET_Y, SET_COLS = TOP + 140, 2
     else:
-        NODE_SET = (1028, 456, 236, 72)
+        NODE_CON, NODE_SET = (784, 456, 236, 72), (1028, 456, 236, 72)
+        CON_KINDS, CON_FIND, CON_Y = [(x, TOP + 72, w, 58) for x, w in three], (W - 356, TOP + 72, 340, 58), TOP + 142
         SET_TABS = [(656 + i * 153, TOP + 6, 145, 54) for i in range(4)]
         SET_Y, SET_COLS = TOP + 72, 4
     # managing a repeater
@@ -168,7 +171,7 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None, set=None)
+    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None, set=None, con=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
@@ -278,7 +281,7 @@ def draw(d, name, cfg, full=True):
     if full:
         DRAWN.clear()
     # A sub-page was opened or closed by an action: the parts are elsewhere now
-    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view(), _set_view())
+    view = (name, S["chat"], S["contact"], S["share"], S["new"] is not None, S["scan"] is not None, _rep_view(), _set_view(), _con_view())
     if DRAWN.get("view") not in (None, view):
         DRAWN.clear()
         h = (NAV_Y - TOP) // 4
@@ -294,7 +297,7 @@ def draw(d, name, cfg, full=True):
     elif name == "map":
         yield from _map(d)
     elif name == "node":
-        yield from (_setting(d) if _open() else _settings(d)) if S["set"] else _node(d, cfg)
+        yield from (_setting(d) if _open() else _settings(d)) if S["set"] else _connection(d) if S["con"] else _node(d, cfg)
 
 
 def touch(name, x, y, cfg):
@@ -307,6 +310,8 @@ def touch(name, x, y, cfg):
         return _touch_share(x, y) if S["share"] else _touch_scan(x, y) if S["scan"] else _touch_repeater(x, y) if S["rep"] else _touch_contact(x, y) if S["contact"] else _touch_contacts(x, y)
     if name == "map":
         return _touch_map(x, y)
+    if name == "node" and S["con"]:
+        return _touch_connection(x, y)
     if name == "node":
         return _touch_node(x, y) if not S["set"] else _touch_setting(x, y) if _open() else _touch_settings(x, y)
     return False
@@ -1206,6 +1211,8 @@ def key(name, k):
         return _key_map(k)
     if name == "node" and S["set"]:
         return _key_setting(k)
+    if name == "node" and S["con"]:
+        return _key_connection(k)
     return False
 
 
@@ -1537,7 +1544,8 @@ def _node(d, cfg):
     for k in range(2):
         s = lines[k] if k < len(lines) else ("", "")
         _line(d, ("note", k), 40, y0 + k * 36, W - 80, shown(s[0]), disp.FG_DIM, right=s[1])
-    _line(d, "toast", 40, y0 + 88, W - 80 if PORTRAIT else NODE_SET[0] - 60, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    _line(d, "toast", 40, y0 + 88, W - 80 if PORTRAIT else NODE_CON[0] - 60, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    _button(d, "con", NODE_CON, "Connection")
     _button(d, "set", NODE_SET, "Settings", active=M.online, off=not M.online)
     yield
     for k, box in enumerate(_node_boxes()):
@@ -1550,6 +1558,8 @@ def _node(d, cfg):
 
 def _touch_node(x, y):
     M = app.M
+    if gfx.hit(NODE_CON, x, y, 4):
+        return _open_connection()
     if gfx.hit(NODE_SET, x, y, 4):
         return _open_settings() if M.online else False
     for k, box in enumerate(_node_boxes()):
@@ -1567,6 +1577,176 @@ def _touch_node(x, y):
                 _run({"advert": lambda: M.advert(False), "flood": lambda: M.advert(True), "trace": M.trace, "rescan": M.rescan}[op]())
             return True
     return False
+
+
+# ---------------------------------------------------------------------
+# Connection to the node: network, USB or Bluetooth; search for nodes with Bluetooth and enter the PIN
+# ---------------------------------------------------------------------
+CON_NAMES = (("lan", "Network"), ("usb", "USB socket"), ("bt", "Bluetooth"))
+CON_ROWS = 5
+
+
+def _open_connection():
+    S["con"] = {"nodes": [], "pick": None, "text": "", "busy": False, "note": None}
+    S.update(toast=None, sure=None, set=None)
+    return "full"
+
+
+def _con_view():
+    s = S["con"]
+    return s and (s["pick"] and s["pick"]["addr"])
+
+
+def _con_nodes():
+    """The stored node first, then what was found."""
+    n = app._node(app.CFG)
+    out = list(S["con"]["nodes"])
+    if n.get("bt_addr") and n["bt_addr"] not in [x["addr"] for x in out]:
+        out.insert(0, {"addr": n["bt_addr"], "type": n["bt_type"], "name": n["bt_name"] or n["bt_addr"], "rssi": None})
+    return out[:CON_ROWS]
+
+
+def _con_store(change, text):
+    """Saves the changed settings of the connection -> ok"""
+    s = S["con"]
+    try:
+        msg = app.store({"node": dict(app._node(app.CFG), **change)})
+    except ValueError as e:
+        msg = str(e)
+    s["note"] = (msg or text, not msg)
+    return not msg
+
+
+def _con_search():
+    s = S["con"]
+    s.update(busy=True, note=None)
+
+    async def job():
+        found, msg = await app.bt_scan()
+        s.update(busy=False, nodes=found or [], note=(msg, False) if msg else None if found else ("No node found. One that is connected is not visible.", False))
+        _refresh()
+    app.JOBS.append(job())
+
+
+def _con_note(d, x, y, w):
+    s = S["con"]
+    text, ok = ("Searching ...", None) if s["busy"] else s["note"] or (shown(app.M.text), app.M.online or None)
+    _line(d, "c_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER)
+
+
+def _connection(d):
+    s, n = S["con"], app._node(app.CFG)
+    _button(d, "back", BACK, "Back")
+    if s["pick"]:
+        p = s["pick"]
+        _line(d, "title", 160, TOP + 20, W - 190, shown(p["name"]), disp.ACCENT)
+        yield
+        _field(d, "c_f", N_FIELD, s["text"], "PIN, 6 digits")
+        _button(d, "c_ok", N_CREATE, "Connect", active=True)
+        yield
+        _para(d, "c_h", 24, TOP + 146, "Empty: the stored PIN." if p["addr"] == n["bt_addr"] and n["bt_pin"] else "It is on the display of the node, or set in its settings.", disp.FG_DIM)
+        _con_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
+        yield
+        yield from _rep_keyboard(d)
+        return
+    _con_note(d, 160, TOP + 20, W - 176)
+    for (via, label), box in zip(CON_NAMES, CON_KINDS):
+        _button(d, ("c_k", via), box, label, active=n["via"] == via)
+    _button(d, "c_find", CON_FIND, "Search Bluetooth", off=s["busy"])
+    yield
+    nodes = _con_nodes()
+    for i in range(CON_ROWS):
+        p = nodes[i] if i < len(nodes) else None
+        right = "" if p is None else "{} dBm".format(p["rssi"]) if p["rssi"] is not None else "stored"
+        if not _new(("c_row", i), p and (p["addr"], p["name"], right)):
+            continue
+        y = CON_Y + i * SET_ROW
+        d.rect(16, y, W - 32, SET_ROW - 6, CARD if p else disp.BLACK, fill=True)
+        if p:
+            put(d, fit(d, shown(p["name"]), "small", W - 260), 40, y + 18, disp.FG, "small", CARD)
+            draw_right(d, right, W - 40, y + 18, disp.FG_DIM, "small", CARD)
+        yield
+
+
+def _con_kind(via):
+    n = app._node(app.CFG)
+    if via == "lan" and not n["host"]:
+        S["con"]["note"] = ("Enter the address in the web interface, page Node.", False)
+    elif via == "bt" and not (n["bt_addr"] and n["bt_pin"]):
+        _con_search()
+    elif via != n["via"]:
+        _con_store({"via": via}, "Saved")
+
+
+def _con_connect():
+    s = S["con"]
+    p = s["pick"]
+    if _con_store({"via": "bt", "bt_addr": p["addr"], "bt_type": p["type"], "bt_name": p["name"], "bt_pin": s["text"]}, "Saved"):
+        app.M.reconnect()                                       # also with the same PIN: do not wait for the next try
+        S["con"] = None                                         # the page Node shows how it goes on
+        return "full"
+    return True
+
+
+def _con_edit(text):
+    S["con"].update(text="".join([c for c in text if c in "0123456789"])[:6], note=None)
+
+
+def _con_close():
+    s = S["con"]
+    if s["pick"]:
+        s.update(pick=None, note=None)
+    else:
+        S["con"] = None
+    return "full"
+
+
+def _touch_connection(x, y):
+    s = S["con"]
+    if gfx.hit(BACK, x, y, 6):
+        return _con_close()
+    if s["pick"]:
+        if y >= KB_Y:
+            k = KB.touch(x, y, KB_Y)
+            if k == "CLOSE":
+                return _con_close()
+            if k == "DONE":
+                return _con_connect()
+            if k:
+                _con_edit(KB.apply(k, s["text"]))
+            return True
+        return _con_connect() if gfx.hit(N_CREATE, x, y, 6) else False
+    if s["busy"]:
+        return False
+    for (via, _label), box in zip(CON_NAMES, CON_KINDS):
+        if gfx.hit(box, x, y, 4):
+            _con_kind(via)
+            return True
+    if gfx.hit(CON_FIND, x, y, 4):
+        _con_search()
+        return True
+    i, nodes = (y - CON_Y) // SET_ROW, _con_nodes()
+    if y < CON_Y or i >= len(nodes):
+        return False
+    s.update(pick=nodes[i], text="", note=None)
+    KB.reset("Connect", shift=False)
+    KB.signs = True
+    return "full"
+
+
+def _key_connection(k):
+    s = S["con"]
+    if k == "ESC":
+        return _con_close()
+    if not s["pick"]:
+        return False
+    if k == "ENTER":
+        return _con_connect()
+    text = _edit(k, s["text"])
+    if text is None:
+        return False
+    _con_edit(text)
+    return True
 
 
 # ---------------------------------------------------------------------

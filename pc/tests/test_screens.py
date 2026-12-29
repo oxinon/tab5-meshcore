@@ -135,3 +135,23 @@ def test_button_role_like_corep4x():
     assert c["button"] == 0x123456
     old = disp.resolve_theme({"preset": "custom", "background": "#000000", "text": "#FFFFFF"})
     assert old["button"] == disp.mix(0, 0xFFFFFF, disp._T_BUTTON)               # old setting without the role
+
+
+ICONS = ("lan_icon", "wifi_icon", "bluetooth_icon", "battery_icon")
+
+
+def test_symbols_keep_their_places(monkeypatch):
+    """Without a battery the percentage jumps between 0 and 100: nothing may move."""
+    places = []
+    for name in ICONS:
+        monkeypatch.setattr(screens, name, lambda d, x, y, *a, n=name: places.append((n, x, y)))
+    monkeypatch.setattr(screens, "lan_state", lambda: "up")
+    d, seen = disp.Display(), []
+    for level in (100, 0, 57, None):
+        monkeypatch.setattr(screens.hal, "battery", lambda: (level, None))
+        places.clear()
+        screens.status_bar(d, {}, "clock", force=True)
+        seen.append(list(places))
+    assert len(seen[0]) == len(ICONS) and all(s == seen[0] for s in seen)
+    order = [n for n, x, y in sorted(seen[0], key=lambda p: p[1])]
+    assert order == list(ICONS)

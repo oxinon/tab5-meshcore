@@ -1,5 +1,5 @@
 """
-Connection to the MeshCore node over the network (Link) or at the USB-A socket (UsbLink): sends one command at a time and
+Connection to the MeshCore node over the network (Link), at the USB-A socket (UsbLink) or over Bluetooth (BleLink): sends one command at a time and
 hands over what the node reports by itself. Never blocks: the connection is polled, everything else runs in between.
 """
 
@@ -7,6 +7,7 @@ import asyncio
 import select
 import socket
 
+import ble_port
 import hal
 import httpc
 import mesh_proto as P
@@ -115,7 +116,7 @@ class Link:
                 continue
             if not data:
                 if self.sock is s:
-                    self.closed_by_node = self.lan          # with USB nobody else can have taken the node
+                    self.closed_by_node = self.lan          # with USB and Bluetooth nobody else can have taken the node
                     self.close()
                 return
             for frame in parser.feed(data):
@@ -230,3 +231,28 @@ class UsbLink(Link):
 
     def close(self):
         self.sock = None                        # the socket itself stays open, see usb_port.py
+
+
+class BleLink(Link):
+    """Node with Bluetooth. A frame has no header there: _read() adds the one the parser expects."""
+    lan = False
+
+    async def open(self, host, target, timeout_ms=0):
+        """target: (kind of address, address, PIN)"""
+        try:
+            self.sock = await ble_port.connect(*target)
+        except ble_port.BleError as e:
+            raise LinkError(str(e))
+
+    def _read(self):
+        d = self.sock.read()
+        return P.node_frame(d) if d else d
+
+    async def _send(self, data):
+        if self.sock is None:
+            raise LinkError("connection lost")
+        try:
+            await self.sock.write(data)
+        except ble_port.BleError:
+            self.close()
+            raise LinkError("connection lost")

@@ -81,7 +81,8 @@ def test_places_do_not_overlap(upright):
     inside([A.SCAN_BACK, (A.SCAN_X, A.SCAN_Y, 320, 240), A.SCAN_ADD, A.SCAN_AGAIN])
     inside(A._filters() + [A.C_SEARCH, (16, A.C_Y, A.LIST_W, A._c_rows() * A.C_ROW)] + A.SIDE + [A.C_ADD])
     inside(A._node_boxes())
-    inside(A._node_boxes() + [A.NODE_SET])
+    inside(A._node_boxes() + [A.NODE_SET, A.NODE_CON])
+    inside([A.BACK, *A.CON_KINDS, A.CON_FIND, (16, A.CON_Y, 688, A.CON_ROWS * A.SET_ROW)])
     inside(A.ACTIONS)
     inside([A.BACK, *A.SET_TABS, (16, A.SET_Y, 688, 7 * A.SET_ROW)])
     for t in A.N.TABLE:
@@ -106,6 +107,10 @@ def test_all_pages_fit(upright):
         for tab in range(4) if key is None else (0,):
             A.S["set"] = {"tab": tab, "key": key, "text": "", "busy": False, "note": None}
             assert render("node", cfg)
+    A._open_connection()
+    assert "Bluetooth" in render("node", cfg)
+    A.S["con"]["pick"] = {"addr": "01:02:03:04:05:06", "type": 0, "name": "MeshCore-Test", "rssi": -60}
+    assert "Connect" in render("node", cfg)
     A.on_nav("contacts")
     rep = next(k for k, c in m.contacts.items() if c["name"] == "RP-Turm")
     for state in ({"contact": rep}, {"contact": None, "share": "me"}):

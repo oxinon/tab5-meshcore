@@ -3,7 +3,7 @@ MeshCore messenger: connection to the node, channels, contacts, messages. Knows 
 
 run(cfg) owns the connection: connect -> session -> wait -> connect again. A node serves exactly one network client; a new one
 makes it close the existing connection. So that two clients do not throw each other out forever, there is a longer
-pause after three short sessions. The phone app over Bluetooth works at the same time.
+pause after three short sessions. The phone app over Bluetooth works at the same time, unless the Tab5 itself uses Bluetooth.
 
 Actions return (ok, text) and never raise; the texts are translated in the browser (lang/de-app.js).
 """
@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import os
 
+import ble_port
 import hal
 import mesh_proto as P
 import mesh_store
@@ -19,11 +20,12 @@ import ntp_clock
 import repeater
 import usb_port
 from hal import ticks_add, ticks_diff, ticks_ms
-from mesh_link import Link, LinkError, Timeout, UsbLink
+from mesh_link import BleLink, Link, LinkError, Timeout, UsbLink
 from mesh_text import clean, contains, decode, mentions
 
 RETRY_S = (3, 6, 12, 24, 30)
 USB = "usb"                     # (USB, 0) as the target: node at the USB socket
+BT = "bt"                       # (BT, (kind of address, address, PIN)): node over Bluetooth
 HEARTBEAT_S = 15
 SHORT_SESSION_S = 30            # thrown out faster than this = suspicious
 DISPLACED_S = 60
@@ -192,18 +194,22 @@ class Mesh:
         while True:
             host, port = self._target
             self._restart = self._wake = False
-            usb = (host, port) == (USB, 0)
+            usb, bt = (host, port) == (USB, 0), host == BT
             if not usb:
                 usb_port.release()
+            if not bt:
+                ble_port.release()
             if not host:
                 self._set("off", "No node address set")
                 await self._pause(5)
                 continue
-            if not usb:
+            if bt:
+                self._set("connecting", "Connecting over Bluetooth")
+            elif not usb:
                 self._set("connecting", "Connecting to {}:{}".format(host, port))
             elif not failed:
                 self._set("connecting", "Connecting to the node at the USB socket")
-            link = (UsbLink if usb else Link)(self._push)
+            link = (UsbLink if usb else BleLink if bt else Link)(self._push)
             try:
                 await link.open(host, port)
             except LinkError as e:

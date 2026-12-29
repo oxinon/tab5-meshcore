@@ -120,8 +120,20 @@ def accel():
             (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) ** 0.5)
 
 
+BEFORE_RESET = []               # f() of drivers that have to be switched off before a restart
+
+
+def before_reset():
+    for f in BEFORE_RESET:
+        try:
+            f()
+        except Exception as e:
+            print("before the restart:", repr(e))
+
+
 def reset():
     """Restart the device (on the PC: end the program)."""
+    before_reset()
     if IS_DEVICE:
         import machine
         machine.reset()

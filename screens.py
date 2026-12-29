@@ -2,7 +2,7 @@
 Pages of the Tab5 (1280x720 landscape or 720x1280 upright, see arrange()): frame, system pages and distribution to the application.
 
 Layout:
-  0 .. TOP          status bar: name, page, note, LAN, battery, time (drawn again only on changes)
+  0 .. TOP          status bar: name, page, note, LAN, WiFi, Bluetooth, battery, time (drawn again only on changes)
   TOP .. NAV_Y      content of the page
   NAV_Y .. HEIGHT   navigation: one touch field per page (upright: two rows of three)
 
@@ -19,6 +19,7 @@ Texts on the device: English (fonts of the firmware are ASCII only).
 """
 
 import auth
+import ble_port
 import display as disp
 import display_lock
 import eth
@@ -148,6 +149,18 @@ def wifi_icon(d, x, y, state):
         d.line(x + 2, y + 2, x + 24, y + 20, disp.ALERT_RED)
 
 
+def bluetooth_icon(d, x, y, state):
+    """Bluetooth sign 14x20. state: 'on' green (node connected) | 'wait' yellow (connects, searches) | 'off'."""
+    col = disp.UP if state == "on" else (disp.AMBER if state == "wait" else disp.FG_FAINT)
+    points = ((1, 5), (12, 15), (7, 20), (7, 0), (12, 5), (1, 15))
+    for i in range(5):
+        (x0, y0), (x1, y1) = points[i], points[i + 1]
+        for k in (0, 1):                       # two pixels wide
+            d.line(x + x0 + k, y + y0, x + x1 + k, y + y1, col)
+    if state == "off":
+        d.line(x - 3, y, x + 17, y + 20, disp.ALERT_RED)
+
+
 def lan_icon(d, x, y, state):
     """Network socket 24x18. state: 'up' (IP) | 'link' (cable, no IP) | 'off'."""
     col = disp.UP if state == "up" else (disp.AMBER if state == "link" else disp.FG_FAINT)
@@ -183,9 +196,10 @@ def status_bar(d, cfg, name, force=False):
     bat = hal.battery()[0]
     chg = _charging() if bat is not None else False
     wifi = wifi_state(live_state.STATE.get("net") or {})
+    bt = ble_port.state()
     note = app.bar_note()                      # short text of the application, e.g. unread messages
     closed = display_lock.locked(cfg)
-    key = (name, closed, clock, f, w, note, lan, bat, chg, wifi, disp.themed(disp.BLACK))
+    key = (name, closed, clock, f, w, note, lan, bat, chg, wifi, bt, disp.themed(disp.BLACK))
     if key == _BAR["key"] and not force:
         return False
     _BAR["key"] = key
@@ -195,17 +209,18 @@ def status_bar(d, cfg, name, force=False):
     if not PORTRAIT:
         d.text(app_info.TITLE, 28, 14, disp.ACCENT, size="small", bg=disp.BLACK)
         d.text(where, 28 + d.text_width(app_info.TITLE, "small") + 20, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
-    # right: time, then from the right battery with percent, WiFi, LAN
+    # right: time, then from the right battery with percent, Bluetooth, WiFi, LAN
     xr = W - 28
     d.text_right(clock, xr, 12, disp.FG, size="small", bg=disp.BLACK)
-    xr -= d.text_width(clock, "small") + 32
+    xr -= d.text_width("00:00", "small") + 32  # fixed widths: the symbols stay where they are when the numbers change
     yc = (TOP - 2) // 2                        # middle of the bar; symbols around the middle
+    xr -= d.text_width("100%", "small")
     if bat is not None:
-        t = "{}%".format(bat)
-        d.text_right(t, xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
-        xr -= d.text_width(t, "small") + 6
-    xr -= 34
+        d.text("{}%".format(bat), xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+    xr -= 6 + 34
     battery_icon(d, xr, yc - 8, bat, chg)
+    xr -= 32
+    bluetooth_icon(d, xr, yc - 10, bt)
     xr -= 40
     wifi_icon(d, xr, yc - 11, wifi)
     if wifi == "ap":

@@ -13,7 +13,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 (Pictures from the simulated node, all names are made up.)
 
 The Tab5 has no LoRa radio of its own. It talks to a [MeshCore](https://github.com/meshcore-dev/MeshCore) node with the **WiFi companion
-firmware** (used with a Heltec V4) over TCP, port 5000, or with the **USB companion firmware** at the USB-A socket, with the same protocol
+firmware** (used with a Heltec V4) over TCP, port 5000, or with the **USB companion firmware** at the USB-A socket, or over **Bluetooth**, with the same protocol
 as the MeshCore apps. This is a private project, not an
 official one of MeshCore or M5Stack.
 
@@ -53,7 +53,8 @@ official one of MeshCore or M5Stack.
 ## Good to know
 
 - **A node serves only one network client.** While the Tab5 is connected, the PC chat cannot be, and the other way round. If two clients
-  throw each other out, the Tab5 pauses for a minute. The phone app over Bluetooth works in parallel.
+  throw each other out, the Tab5 pauses for a minute. The phone app over Bluetooth works in parallel,
+  unless the Tab5 itself is connected over Bluetooth.
 - The node hands out each message once. What the Tab5 has fetched, the PC chat no longer gets.
 - Messages are stored **without encryption** on the Tab5 (`/flash/messages.jsonl`).
 - The fonts of the display have no emojis and only draw umlauts by a trick; common emojis become `:)` or `(+1)`, others `(*)`.
@@ -83,6 +84,17 @@ A node with the companion firmware for USB can be plugged directly into the USB-
 On the page Node in the browser set "Connected by" to the USB-A socket. This needs [tab5-firmware](https://github.com/oxinon/tab5-firmware)
 bms6 or later. The Tab5 supplies the node with power. The socket serves either the node or a keyboard, not both.
 
+## Node over Bluetooth
+
+For a node with the Bluetooth companion firmware, for example on the way, without WiFi and cable. On the display: page Node, "Connection", "Search Bluetooth", tap the
+node and enter its PIN. In the browser: page Node, "Connected by". The PIN is on the display of the node or set in its settings; a fixed PIN is better, otherwise
+the node has a new one after every restart. After that the Tab5 connects by itself.
+
+- Only one device at a time can use the Bluetooth of a node: disconnect the phone app first, otherwise the search does not find the node.
+- The PIN is stored on the Tab5, not encrypted. The connection is encrypted; the pairing ("LE legacy") could be broken by somebody who listens at that very moment.
+- It needs [tab5-firmware](https://github.com/oxinon/tab5-firmware) bms7 or later, and firmware 2.5.2 or later on the radio chip of the Tab5 (ESP32-C6). Ours came with
+  1.4.1, then the page Node says that the chip needs an update.
+
 ## Firmware
 
 The Tab5 needs the firmware from **[oxinon/tab5-firmware](https://github.com/oxinon/tab5-firmware)**: UIFlow2 2.5.6 from M5Stack with a few
@@ -101,11 +113,11 @@ The original UIFlow2 firmware has not been tried with this program.
 3. The display shows the web address and the initial password (user `admin`) on startup. Without a known network the Tab5 opens the WiFi
    `Tab5-MeshCore`, the web interface is then at `https://192.168.4.1/`. The default
    password of this WiFi is `tab5mesh12345`. It is public, so change it on the page System.
-4. In the web interface enter your WiFi, and on the page Node the address of the node, or that it is at the USB socket.
+4. In the web interface enter your WiFi, and on the page Node the address of the node, or that it is at the USB socket or connected over Bluetooth.
 
 The browser warns about the certificate, because the Tab5 made it itself.
 
-**Together with Tab5 Home** (another program of ours for the same device, not published): run `bash copy_to_tab5.sh` in the folder of the project you want. Each keeps its own
+**Together with Tab5 Home** (https://github.com/oxinon/tab5-home, another program of ours for the same device): run `bash copy_to_tab5.sh` in the folder of the project you want. Each keeps its own
 settings: Tab5 Home in `/flash/config.json`, Tab5 MeshCore in `/flash/config-meshcore.json`. On the first start Tab5 MeshCore takes the network
 settings and colours from `config.json`, but never writes that file. Login, certificate and logo are shared by both.
 
