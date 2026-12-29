@@ -39,6 +39,7 @@ except Exception:  # pragma: no cover
     logo_mod = None
 
 TOP = 64                 # height of the status bar
+BAR_TEXT, BAR_CHIP = 18, 12     # status bar: y of texts and chips, so that their middle is the one of the symbols
 CLEAR_STRIPS = 4         # clear the content in 4 strips (~5 ms each instead of 25 ms in one go)
 # Position of the clock (also for the logo preview of the web interface, /api/logo)
 CLOCK = {"zone_y0": TOP, "time_px": 144, "time_y": 296, "date_px": 40, "date_y": 470}
@@ -207,16 +208,16 @@ def status_bar(d, cfg, name, force=False):
     site = general.get("name") or ""
     where = (site + "  /  " if site else "") + title(name)
     if not PORTRAIT:
-        d.text(app_info.TITLE, 28, 14, disp.ACCENT, size="small", bg=disp.BLACK)
-        d.text(where, 28 + d.text_width(app_info.TITLE, "small") + 20, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+        d.text(app_info.TITLE, 28, BAR_TEXT, disp.ACCENT, size="small", bg=disp.BLACK)
+        d.text(where, 28 + d.text_width(app_info.TITLE, "small") + 20, BAR_TEXT, disp.FG_DIM, size="small", bg=disp.BLACK)
     # right: time, then from the right battery with percent, Bluetooth, WiFi, LAN
     xr = W - 28
-    d.text_right(clock, xr, 12, disp.FG, size="small", bg=disp.BLACK)
+    d.text_right(clock, xr, BAR_TEXT, disp.FG, size="small", bg=disp.BLACK)
     xr -= d.text_width("00:00", "small") + 32  # fixed widths: the symbols stay where they are when the numbers change
     yc = (TOP - 2) // 2                        # middle of the bar; symbols around the middle
     xr -= d.text_width("100%", "small")
     if bat is not None:
-        d.text("{}%".format(bat), xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+        d.text("{}%".format(bat), xr, BAR_TEXT, disp.FG_DIM, size="small", bg=disp.BLACK)
     xr -= 6 + 34
     battery_icon(d, xr, yc - 8, bat, chg)
     xr -= 32
@@ -224,7 +225,7 @@ def status_bar(d, cfg, name, force=False):
     xr -= 40
     wifi_icon(d, xr, yc - 11, wifi)
     if wifi == "ap":
-        d.text_right("AP", xr - 8, 14, disp.ACCENT, size="small", bg=disp.BLACK)
+        d.text_right("AP", xr - 8, BAR_TEXT, disp.ACCENT, size="small", bg=disp.BLACK)
         xr -= 8 + d.text_width("AP", "small")
     if lan is not None:
         xr -= 38
@@ -237,13 +238,13 @@ def status_bar(d, cfg, name, force=False):
             parts.append("{} fault{}".format(f, "s" if f != 1 else ""))
         if w:
             parts.append("{} warning{}".format(w, "s" if w != 1 else ""))
-        xr = gfx.chip(d, xr, 10, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER) - 12
+        xr = gfx.chip(d, xr, BAR_CHIP, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER) - 12
     if note:
-        xr = gfx.chip(d, xr, 10, note, disp.ACCENT) - 12
+        xr = gfx.chip(d, xr, BAR_CHIP, note, disp.ACCENT) - 12
     if closed:
-        xr = gfx.chip(d, xr, 10, "Locked", disp.FG_DIM) - 12
+        xr = gfx.chip(d, xr, BAR_CHIP, "Locked", disp.FG_DIM) - 12
     if PORTRAIT:                               # less room: only the page, as long as the symbols allow
-        d.text(_fit(d, where, "small", xr - 24), 24, 14, disp.ACCENT, size="small", bg=disp.BLACK)
+        d.text(_fit(d, where, "small", xr - 24), 24, BAR_TEXT, disp.ACCENT, size="small", bg=disp.BLACK)
     d.hline(0, TOP - 1, W, disp.ACCENT_DIM)
     return True
 

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.14.3 (2026-12-29)
+
+- Status bar: clock, percentage and the other texts are in the middle of the bar, at the same height as the symbols.
+
 ## 0.14.2 (2026-12-29)
 
 - Display lock: the key that was touched lights up for a moment, like on the on-screen keyboard.
