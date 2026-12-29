@@ -224,11 +224,13 @@ def _new(key, sig):
 
 
 def _button(d, key, box, label, active=False, color=None, off=False):
+    old = DRAWN.get(key)
     if not _new(key, (box, label, active, color, off)):
         return
     x, y, w, h = box
     fill = (color or disp.ACCENT) if active else disp.BUTTON
-    d.rect(x, y, w, h, disp.BLACK, fill=True)
+    if not old or old[0] != box:                    # at the same place the button simply covers the old one, without a dark moment
+        d.rect(x, y, w + 1, h + 1, disp.BLACK, fill=True)
     d.round_rect(x, y, x + w, y + h, 12, fill)
     col = gfx.ink(fill) if active else disp.FG_FAINT if off else color or disp.FG
     put(d, label, x + (w - width(d, label)) // 2, y + h // 2 - 14, col, bg=fill)
@@ -253,6 +255,57 @@ def _line(d, key, x, y, w, text, color=disp.FG, size="small", bg=disp.BLACK, rig
         rw = width(d, right, size) + 16
         draw_right(d, right, x + w, y, disp.FG_DIM, size, bg)
     put(d, fit(d, text, size, w - rw), x, y, color, size, bg)
+
+
+def _foot(d, typing, top, stays):
+    """The on-screen keyboard appears or goes (generator): clears only what is below `top` instead of the whole page.
+    stays(key): is this part of the page above it? If it is interrupted, the next refresh starts it again."""
+    old = DRAWN.get("foot")
+    if old is not None and old != typing:
+        DRAWN["foot"] = "cut"
+        for k in [k for k in DRAWN if k not in ("foot", "view") and not stays(k)]:
+            del DRAWN[k]
+        while top < NAV_Y:
+            h = min(80, NAV_Y - top)
+            d.clear_rect(0, top, W, h)
+            top += h
+            yield
+    DRAWN["foot"] = typing
+
+
+def _keyboard(d):
+    yield from KB.draw(d, KB_Y, DRAWN)
+    if KB.pressed is not None:                      # take the highlight away again
+        KB.pressed = None
+        _refresh(150)
+
+
+def _field(d, key, box, text, hint, active=True, count=None):
+    """Input line. Everything is written over the old text: nothing may light up or go dark while typing.
+    count: number on the right, red below 0"""
+    old, sig = DRAWN.get(key), (box, active, text, hint, count)
+    if old == sig:
+        return
+    DRAWN[key] = sig
+    x, y, w, h = box
+    if not old or old[0] != box:
+        d.rect(x, y, w + 1, h + 1, disp.BLACK, fill=True)
+        old = None
+    if not old or old[1] != active:
+        d.round_frame(x, y, x + w, y + h, 12, disp.ACCENT if active else disp.FG_FAINT)
+    t = tail(d, shown(text), "small", w - (60 if count is None else 120))
+    end = right = x + w - 16
+    if count is not None:
+        end = right - width(d, str(count), "tiny")
+    d.rect(x + 8, y + 12, 12, 34, disp.BLACK, fill=True)        # the cursor in front of a hint
+    if t or hint:
+        put(d, t or hint, x + 20, y + 15, disp.FG if t else disp.FG_DIM)
+    e = x + 20 + width(d, t or hint)
+    d.rect(e, y + 12, end - e, 34, disp.BLACK, fill=True)
+    if count is not None:
+        draw_right(d, str(count), right, y + 18, disp.ALERT_RED if count < 0 else disp.FG_DIM, "tiny")
+    if active:                                      # not higher than the text, which then covers it
+        d.rect(x + (14 if hint and not t else 22 + width(d, t + "." if t.endswith(" ") else t)), y + 16, 2, 24, disp.ACCENT, fill=True)
 
 
 def _para(d, key, x, y, text, color=disp.FG):
@@ -683,8 +736,13 @@ def _conversation(d, cfg):
     _line(d, "title", 160, TOP + 20, TITLE_W if PORTRAIT or dm and not room else TITLE_W - (148 if dm else 296), shown(M.chat_name(cid)), disp.ACCENT,
           right=info if M.online else shown("not connected"))
     yield
-    # messages
     area = _area_h()
+    top = KB_Y - BTN_H - 12                             # end of the messages above the keyboard
+    yield from _foot(d, S["typing"], top, lambda k: k[1] + k[2] <= top if k[0] == "msg" else k in C_HEAD)
+    yield from _input(d, cid)
+    if S["typing"]:
+        yield from _keyboard(d)
+    # messages
     yield from _rows(d, msgs, dm, cfg, S["scroll"] + area + 200)
     S["scroll"] = max(0, min(S["scroll"], S["total"] - area))
     _button(d, "older", OLDER, "Older", off=S["scroll"] >= S["total"] - area)
@@ -699,32 +757,38 @@ def _conversation(d, cfg):
         if y + r[0] <= AREA_Y + area:
             view.append((y, r))
     view.reverse()
-    grid = [(yy, r[0]) for yy, r in view]
+    # The rows and the free space between them cover the whole area. So a row replaces what was at its place, nothing is cleared before.
+    cells, at = [], AREA_Y
     if not msgs:
-        grid = ["empty"]
-    if DRAWN.get("grid") != (grid, area):               # rows moved: start with an empty area
-        for k in [k for k in DRAWN if isinstance(k, tuple) and k[0] == "msg"]:
-            del DRAWN[k]
-        DRAWN["grid"] = None
-        h = area
-        while h > 0:
-            d.clear_rect(0, AREA_Y + area - h, AREA_W, min(h, 150))
-            h -= 150
-            yield
-        DRAWN["grid"] = (grid, area)
-        if not msgs:
-            put(d, "No messages yet", 40, AREA_Y + 20, disp.FG_DIM)
-    HITS[:] = [(yy, r[0], r[7]) for yy, r in view if r[7] is not None]
+        cells, at = [(at, 60, "empty")], at + 60
     for yy, r in view:
-        hh, kind, own, w, left, right, col, m = r
-        if kind == "gap" or not _new(("msg", yy), r[1:7]):
+        if r[1] != "gap":
+            at = _free(cells, at, yy)
+            cells.append((yy, r[0], r))
+            at += r[0]
+    _free(cells, at, AREA_Y + area)
+    valid = set([("msg", yy, hh) for yy, hh, _r in cells])
+    for k in [k for k in DRAWN if k[0] == "msg" and k not in valid]:
+        del DRAWN[k]
+    HITS[:] = [(yy, r[0], r[7]) for yy, r in view if r[7] is not None]
+    for yy, hh, r in cells:
+        if not _new(("msg", yy, hh), r if isinstance(r, str) else r[1:7]):
             continue
+        if isinstance(r, str):
+            d.clear_rect(0, yy, AREA_W, hh)
+            if r:
+                put(d, "No messages yet", 40, yy + 20, disp.FG_DIM)
+            yield
+            continue
+        _h, kind, own, w, left, right, col, m = r
         x = MSG_R - w if own else 16
         bg = OWN if own else CARD
-        d.clear_rect(0, yy, AREA_W, hh)
+        d.clear_rect(0, yy, x, hh)
+        d.clear_rect(x + w, yy, AREA_W - x - w, hh)
         if kind == "text":
             d.rect(x, yy, w, hh, bg, fill=True)
         else:                                           # round at the top or at the bottom of the message
+            d.clear_rect(x, yy if kind == "head" else yy + hh - ROUND, w, ROUND)
             d.round_rect(x, yy, x + w - 1, yy + hh - 1, ROUND, bg)
             d.rect(x, yy + (ROUND if kind == "head" else 0), w, hh - ROUND, bg, fill=True)
         if kind == "head":
@@ -733,12 +797,18 @@ def _conversation(d, cfg):
         else:
             put(d, left, x + 16, yy + 1, col, "small", bg)
         yield
-    yield from _input(d, cid)
-    if S["typing"]:
-        yield from KB.draw(d, KB_Y, DRAWN)
-        if KB.pressed is not None:                      # take the highlight away again
-            KB.pressed = None
-            _refresh(150)
+
+
+C_HEAD = ("back", "login", "qr", "del", "title", "older", "newer")
+
+
+def _free(cells, a, b):
+    """Free space from a to b, in pieces that are drawn quickly"""
+    while a < b:
+        h = min(150, b - a)
+        cells.append((a, h, ""))
+        a += h
+    return b
 
 
 def _input(d, cid):
@@ -747,7 +817,7 @@ def _input(d, cid):
     why = M.can_write(cid)
     if S["ask"] is not None:
         if "extra" not in DRAWN:
-            d.rect(16, y, SIDE_X - 28, BTN_H, disp.BLACK, fill=True)
+            d.rect(16, y, SIDE_X - 27, BTN_H + 1, disp.BLACK, fill=True)
         _button(d, "field", (16, y, ASK_W, BTN_H), "Send this message again?", off=True)
         _button(d, "extra", (ASK_W + 28, y, SIDE_X - ASK_W - 40, BTN_H), "Send again", active=True)
         yield
@@ -760,22 +830,8 @@ def _input(d, cid):
     usb = bool(usb_keyboard.STATE["device"]) and not why
     hint = shown(why) if why else "Tap here to write"
     focus = S["typing"] or usb
-    sig = (y, text, left, hint, focus)
-    w = SIDE_X - 28
-    if _new("field", sig):
-        d.rect(16, y, w, BTN_H, disp.BLACK, fill=True)
-        d.round_rect(16, y, 16 + w, y + BTN_H, 12, disp.ACCENT if focus else disp.FG_FAINT)
-        d.round_rect(18, y + 2, 14 + w, y + BTN_H - 2, 10, disp.BLACK)
-        count = str(left)
-        draw_right(d, count, w, y + 18, disp.ALERT_RED if left < 0 else disp.FG_DIM, "tiny")
-        if text or focus:
-            t = tail(d, shown(text), "small", w - 120)
-            put(d, t, 36, y + 15, disp.FG)
-            if focus:
-                d.rect(38 + width(d, t + "." if t.endswith(" ") else t), y + 14, 2, 30, disp.ACCENT, fill=True)
-        else:
-            put(d, hint, 36, y + 15, disp.FG_DIM)
-        yield
+    _field(d, "field", (16, y, SIDE_X - 28, BTN_H), text, "" if focus else hint, focus, left)
+    yield
     ready = bool(text.strip()) and not why and left >= 0
     _button(d, "send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
     yield
@@ -804,7 +860,7 @@ def _touch_conversation(x, y):
             S["typing"] = False
         elif key:
             DRAFTS[cid] = KB.apply(key, DRAFTS.get(cid, ""))
-        return "full" if key == "CLOSE" else True
+        return True
     if iy - 6 <= y < iy + BTN_H + 6:
         if S["ask"] is not None:
             if ASK_W + 20 <= x < SIDE_X - 6:
@@ -911,15 +967,8 @@ def _new_channel(d):
     _button(d, "back", BACK, "Back")
     _line(d, "title", 160, TOP + 20, W - 380 if not PORTRAIT else 540, "New channel", disp.ACCENT)
     yield
-    x, y, w, h = N_FIELD
-    if _new("n_field", n["name"]):
-        d.round_rect(x, y, x + w, y + h, 12, disp.ACCENT)
-        d.round_rect(x + 2, y + 2, x + w - 2, y + h - 2, 10, disp.BLACK)
-        t = tail(d, shown(n["name"]), "small", w - 60)
-        put(d, t or "Name", x + 20, y + 15, disp.FG if t else disp.FG_DIM)
-        cx = x + 22 + (width(d, t + "." if t.endswith(" ") else t) if t else -8)
-        d.rect(cx, y + 14, 2, 30, disp.ACCENT, fill=True)
-        yield
+    _field(d, "n_field", N_FIELD, n["name"], "Name")
+    yield
     _button(d, "n_ok", N_CREATE, "Create", active=ready, off=not ready)
     _button(d, "n_private", N_KINDS[0], "Private, with QR code", active=n["private"])
     _button(d, "n_open", N_KINDS[1], "Open, by its name", active=not n["private"])
@@ -941,10 +990,7 @@ def _new_channel(d):
     _para(d, "n_a", 24, N_TEXT, a, disp.FG_DIM)
     _para(d, "n_b", 24, N_TEXT + (84 if PORTRAIT else 38), shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM)
     yield
-    yield from KB.draw(d, KB_Y, DRAWN)
-    if KB.pressed is not None:
-        KB.pressed = None
-        _refresh(150)
+    yield from _keyboard(d)
 
 
 def _create():
@@ -1270,8 +1316,8 @@ def _key_conversation(k):
             return True
         if S["typing"]:
             S["typing"] = False
-        else:
-            _close_chat()
+            return True
+        _close_chat()
         return "full"
     if k == "ENTER":
         if S["ask"] is not None:
@@ -1326,9 +1372,8 @@ def _key_contacts(k):
     if k == "ESC":
         if not S["query"] and not S["searching"]:
             return False
-        full = S["searching"]
         S.update(query="", searching=False, c_page=0, c_sel=None)
-        return "full" if full else True
+        return True
     text = _edit(k, S["query"])
     if text is None:
         return False
@@ -1356,10 +1401,11 @@ def _key_contact(k):
 FILTERS = (("All", None), ("Favourites", mesh.FAV), ("Chats", P.CHAT), ("Repeaters", P.REPEATER), ("Rooms", P.ROOM), ("Sensors", P.SENSOR))
 
 
-def _c_rows():
+def _c_rows(typing=None):
+    typing = S["searching"] if typing is None else typing
     if PORTRAIT:
-        return (_c_side()[0][1] - 6 - C_Y) // C_ROW
-    return ((KB_Y - 4 if S["searching"] else NAV_Y - 2) - C_Y) // C_ROW
+        return ((KB_Y - 74 if typing else SIDE[0][1]) - 6 - C_Y) // C_ROW
+    return ((KB_Y - 4 if typing else NAV_Y - 2) - C_Y) // C_ROW
 
 
 def _c_side():
@@ -1384,6 +1430,11 @@ def _contacts(d, cfg):
     _button(d, "search", C_SEARCH, fit(d, label, "small", 180), active=S["searching"] or bool(S["query"]))
     found = _found()
     rows = _c_rows()
+    n = _c_rows(True)
+    yield from _foot(d, S["searching"], C_Y + n * C_ROW,
+                     lambda k: (k[1] < n if k[0] == "c" else k[0] == "filter") if isinstance(k, tuple) else k == "search" or not PORTRAIT and k in ("up", "down", "page", "count"))
+    if S["searching"]:
+        yield from _keyboard(d)
     last = _pages(len(found), rows, "c_page")
     _side(d, S["c_page"], last, _c_side(), str(len(found)) + (", full" if M.full else ""))
     if not S["searching"]:
@@ -1419,11 +1470,6 @@ def _contacts(d, cfg):
         put(d, sig[3], x + 150, y + dy, disp.FG_DIM, "small", bg)
         draw_right(d, sig[4], 16 + LIST_W - 20, y + dy, disp.FG_DIM, "small", bg)
         yield
-    if S["searching"]:
-        yield from KB.draw(d, KB_Y, DRAWN)
-        if KB.pressed is not None:
-            KB.pressed = None
-            _refresh(150)
 
 
 def _touch_contacts(x, y):
@@ -1433,7 +1479,7 @@ def _touch_contacts(x, y):
             S["searching"] = False
             if key == "CLOSE":
                 S["query"] = ""
-            return "full"
+            return True
         if key:
             S["query"] = KB.apply(key, S["query"])[:30]
             S["c_page"] = 0
@@ -1448,7 +1494,7 @@ def _touch_contacts(x, y):
             return True
         S.update(searching=True, c_page=0)
         KB.reset("Done", shift=False)
-        return "full"
+        return True
     side = _c_side()
     if x >= LIST_END or y >= side[0][1] - 4 and PORTRAIT:
         for i, step in ((0, -1), (1, 1)):
@@ -1929,7 +1975,7 @@ def _connection(d):
         _para(d, "c_h", 24, TOP + 146, "Empty: the stored PIN." if p["addr"] == n["bt_addr"] and n["bt_pin"] else "It is on the display of the node, or set in its settings.", disp.FG_DIM)
         _con_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
         yield
-        yield from _rep_keyboard(d)
+        yield from _keyboard(d)
         return
     _con_note(d, 160, TOP + 20, W - 176)
     for (via, label), box in zip(CON_NAMES, CON_KINDS):
@@ -2136,7 +2182,7 @@ def _setting(d):
         _para(d, "s_h", 24, TOP + 146, hint, disp.FG_DIM)
         _set_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
         yield
-        yield from _rep_keyboard(d)
+        yield from _keyboard(d)
         return
     _para(d, "s_h", 24, SET_Y + 6, hint, disp.FG_DIM)
     for v, text, box in _set_options(key):
@@ -2254,7 +2300,7 @@ def _manage():
 
 def _rep_view():
     r = S["rep"]
-    return r and (r["tab"], r["typing"], bool(app.M.repeaters.session(S["contact"])["role"]))
+    return r and (r["tab"], bool(app.M.repeaters.session(S["contact"])["role"]))
 
 
 def _rep_state(s):
@@ -2265,25 +2311,6 @@ def _rep_state(s):
     if s["busy"]:
         return "Waiting for the answer by radio ...", disp.FG_DIM
     return shown(s["text"]), disp.UP if s["ok"] else disp.AMBER
-
-
-def _field(d, key, box, text, hint, active=True):
-    if not _new(key, (box, text, active)):
-        return
-    x, y, w, h = box
-    d.round_rect(x, y, x + w, y + h, 12, disp.ACCENT if active else disp.BUTTON)
-    d.round_rect(x + 2, y + 2, x + w - 2, y + h - 2, 10, disp.BLACK)
-    t = tail(d, shown(text), "small", w - 60)
-    put(d, t or hint, x + 20, y + 15, disp.FG if t else disp.FG_DIM)
-    if active:
-        d.rect(x + 22 + (width(d, t + "." if t.endswith(" ") else t) if t else -8), y + 14, 2, 30, disp.ACCENT, fill=True)
-
-
-def _rep_keyboard(d):
-    yield from KB.draw(d, KB_Y, DRAWN)
-    if KB.pressed is not None:
-        KB.pressed = None
-        _refresh(150)
 
 
 def _repeater(d, cfg):
@@ -2308,7 +2335,7 @@ def _repeater(d, cfg):
             _para(d, ("r_h", i), 24, TOP + 146 + i * (84 if PORTRAIT else 36), t, disp.FG_DIM)
         _para(d, "r_t", 24, TOP + (324 if PORTRAIT else 240), text, color)
         yield
-        yield from _rep_keyboard(d)
+        yield from _keyboard(d)
         return
     admin = s["role"] == "admin"
     for tab, label, box in R_TABS:
@@ -2333,6 +2360,15 @@ def _repeater(d, cfg):
         return
     y = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 6
     n = (y - 40 - AREA_Y) // R_LINE
+    top = KB_Y - BTN_H - 46
+    yield from _foot(d, r["typing"], AREA_Y + 4 + (top - AREA_Y) // R_LINE * R_LINE,
+                     lambda k: k[1] < (top - AREA_Y) // R_LINE if k[0] == "r_l" else k in ("back", "title") or k[0] == "r_tab")
+    _field(d, "r_cmd", (16, y, SIDE_X - 28, BTN_H), r["text"], "Command", r["typing"] or bool(usb_keyboard.STATE["device"]))
+    ready = bool(r["text"].strip()) and not busy
+    _button(d, "r_send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
+    yield
+    if r["typing"]:
+        yield from _keyboard(d)
     out = []
     for _ts, kind, t in reversed(s["log"]):                     # only as many as fit
         part = []
@@ -2348,12 +2384,6 @@ def _repeater(d, cfg):
         _line(d, ("r_l", i), 24, AREA_Y + 4 + i * R_LINE, W - 48, t, {">": disp.ACCENT, "!": disp.FG_DIM}.get(kind, disp.FG))
         yield
     _line(d, "r_t", 24, y - 32, W - 48, text, color)
-    _field(d, "r_cmd", (16, y, SIDE_X - 28, BTN_H), r["text"], "Command", r["typing"] or bool(usb_keyboard.STATE["device"]))
-    ready = bool(r["text"].strip()) and not busy
-    _button(d, "r_send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
-    yield
-    if r["typing"]:
-        yield from _rep_keyboard(d)
 
 
 R_FREE = ("logout", "chat", "values")           # buttons that are always available
@@ -2411,7 +2441,7 @@ def _touch_repeater(x, y):
                 if not s["role"]:
                     return _rep_close()
                 r["typing"] = False
-                return "full"
+                return True
             if k == "DONE":
                 _rep_send()
             elif k:
@@ -2434,7 +2464,7 @@ def _touch_repeater(x, y):
         if gfx.hit((16, fy, SIDE_X - 28, BTN_H), x, y, 4) and not r["typing"]:
             r["typing"] = True
             KB.reset("Send", shift=False)
-            return "full"
+            return True
         return False
     for i, box in enumerate(_node_boxes()):
         if not gfx.hit(box, x, y, 4):
@@ -2471,7 +2501,7 @@ def _key_repeater(k):
     if k == "ESC":
         if role and r["typing"] and r["tab"] == "console":
             r["typing"] = False
-            return "full"
+            return True
         return _rep_close()
     if k == "TAB" and role == "admin":
         r["tab"] = "status" if r["tab"] == "console" else "console"

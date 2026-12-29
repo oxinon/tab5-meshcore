@@ -98,9 +98,9 @@ def test_pages(loaded):                                                         
     screens.key("contacts", "ENTER", cfg)
     assert len(app.JOBS) == 1 and A.S["rep"]["text"] == ""
     app.JOBS.pop().close()
-    assert screens.touch("contacts", 300, A.NAV_Y - 30, cfg) == "full" and A.S["rep"]["typing"]
+    assert screens.touch("contacts", 300, A.NAV_Y - 30, cfg) is True and A.S["rep"]["typing"]
     render("contacts", cfg)
-    assert screens.key("contacts", "ESC", cfg) == "full" and screens.key("contacts", "ESC", cfg) == "full" and A.S["rep"] is None
+    assert screens.key("contacts", "ESC", cfg) is True and screens.key("contacts", "ESC", cfg) == "full" and A.S["rep"] is None
 
 
 def test_api(loaded):                                                                       # noqa: F811

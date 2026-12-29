@@ -316,6 +316,8 @@ async def display_task(d, cfg):
             if TAPS and not full:
                 # Pages that know what is already on the screen simply go on next time (typing on the keyboard)
                 cut = not screens.resumable(name)
+                if not cut:                         # also if the tap hits nothing: the rest is drawn at once, not at the next refresh
+                    screens.REFRESH_AT[0] = now
                 return
             await asyncio.sleep_ms(0)
             t = ts = time.ticks_ms()

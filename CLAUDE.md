@@ -34,6 +34,8 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 - **Everything in the repository is written in English.** Exceptions: the German language files and test texts with umlauts.
 - The repository is public: no real names, addresses, passwords or pictures with real messages.
 - One asyncio loop: **nothing blocks longer than ~20 ms**. Drawing is a generator with `yield`. Imports at module level.
+- Nothing may flash: write over the old picture at the same place, clear only what stays free. The on-screen keyboard comes and goes through `_foot`, input lines
+  are `_field`. `pc/tests/test_drawing.py` compares step-by-step drawing with the complete page, pixel by pixel.
 - Pages draw only what differs from `DRAWN`. Touches never wait for the node: put the coroutine into `app.JOBS` (`_run`).
 - `msg` in answers is translated in the browser, `text` is not (keys, answers of the command line).
 - Texts from the mesh are foreign input: `mesh_text.clean`, in the browser `esc()` and `data-noi18n`.

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.15.1 (2026-12-29)
+
+- Typing on the display: the input line no longer lights up in the colour of its frame with every key, and the keys do not go dark when they change.
+- No remains of the messages between the input line and the keyboard.
+- The keyboard appears and goes without clearing the whole page, in conversations, the search for contacts and the console. Messages are replaced row by row.
+
 ## 0.15.0 (2026-12-29)
 
 - Favourites: star and first place in contacts and direct messages, own filter. Kept by the node.

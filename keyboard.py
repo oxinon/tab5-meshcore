@@ -97,12 +97,14 @@ class Keyboard:
         for i, (key, label, box) in enumerate(self.keys(y0)):
             on = key == self.pressed or (key == "SHIFT" and self.shift)
             sig = (label, box, on)
-            if drawn.get(("key", i)) == sig:
+            old = drawn.get(("key", i))
+            if old == sig:
                 continue
             drawn[("key", i)] = sig
             x, y, w, h = box
             fill = disp.ACCENT if on or key == "DONE" else disp.BUTTON if len(key) == 1 else gfx.CARD
-            d.rect(x - 3, y - 3, w + 7, h + 6, disp.BLACK, fill=True)
+            if not old or old[1] != box:            # at the same place the key simply covers the old one, without a dark moment
+                d.rect(x - 3, y - 3, w + 7, h + 6, disp.BLACK, fill=True)
             d.round_rect(x, y, x + w, y + h, 10, fill)
             if label:
                 label = mesh_text.shown(label).strip()      # the font has no "ß": the key shows "ss"

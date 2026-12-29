@@ -180,7 +180,7 @@ def test_lists_and_search(upright):
     for i in range(20):
         m.contacts["%064x" % i] = dict(next(iter(m.contacts.values())), key="%064x" % i, name="Nr %d" % i)
     assert tap("contacts", cfg, A.SIDE[1]) is True and A.S["c_page"] == 1
-    assert tap("contacts", cfg, A.C_SEARCH) == "full" and A.S["searching"]
+    assert tap("contacts", cfg, A.C_SEARCH) is True and A.S["searching"]
     render("contacts", cfg)
     assert key(cfg, "n", "contacts") is True and key(cfg, "r", "contacts") is True and len(A._found()) == 20
     render("contacts", cfg)

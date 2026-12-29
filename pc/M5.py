@@ -124,7 +124,16 @@ class _Surface:
             a += 2
 
     def drawRoundRect(self, x, y, w, h, r, c):
-        self.drawRect(x, y, w, h, c)
+        """Like M5GFX: straight sides and quarter circles"""
+        self._fill(x + r, y, w - 2 * r, 1, c)
+        self._fill(x + r, y + h - 1, w - 2 * r, 1, c)
+        self._fill(x, y + r, 1, h - 2 * r, c)
+        self._fill(x + w - 1, y + r, 1, h - 2 * r, c)
+        for dy in range(r + 1):
+            a, b = int((r * r - dy * dy) ** 0.5), int((r * r - (dy + 1) ** 2) ** 0.5) if dy < r else 0
+            for yy in (y + r - dy, y + h - 1 - r + dy):
+                self._fill(x + r - a, yy, max(1, a - b), 1, c)
+                self._fill(x + w - 1 - r + min(a, b + 1), yy, max(1, a - b), 1, c)
 
     def fillRoundRect(self, x, y, w, h, r, c):
         self._fill(x + r, y, w - 2 * r, h, c)
@@ -219,7 +228,7 @@ class _Surface:
         self.text_pos = getattr(self, "text_pos", [])
         self.text_pos.append((str(s), int(x), self._w(s, font)))
         if getattr(self, "bg", self.fg) != self.fg:
-            self._fill(x, y, self._w(s, font), _metrics(px)[1] if _PIL else px, self.bg)
+            self._fill(x, y, self._w(s, font), _metrics(px)[1], self.bg)
         if not _PIL:
             # indicate text as a bar (height of the font, width as drawn)
             self._fill(x, y + px // 4, self._w(s, font), max(1, px // 2), self.fg)

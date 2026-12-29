@@ -150,12 +150,12 @@ def test_contacts_filter_search_message_delete(loaded):
     assert "RP-Turm" in tx and "Repeater" in tx
     assert tap("contacts", cfg, A._filters()[2]) is True and len(A._found()) == 2
     tap("contacts", cfg, A._filters()[0])
-    assert screens.touch("contacts", 1000, A.TOP + 30, cfg) == "full" and A.S["searching"]
+    assert screens.touch("contacts", 1000, A.TOP + 30, cfg) is True and A.S["searching"]
     render("contacts", cfg)
     for k in "süd":
         assert key(cfg, k, "contacts") is True
     assert [c["name"][:4] for c in A._found()] == ["Jörg"]
-    assert key(cfg, "DONE", "contacts") == "full" and A.S["query"] == "süd"
+    assert key(cfg, "DONE", "contacts") is True and A.S["query"] == "süd"
     assert screens.touch("contacts", 300, A.C_Y + 20, cfg) == "full" and A.S["contact"]
     assert "Message" in render("contacts", cfg)
     assert tap("contacts", cfg, A.ACTIONS[5]) and not app.JOBS and "Really delete?" in render("contacts", cfg, False)

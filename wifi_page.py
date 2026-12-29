@@ -150,7 +150,7 @@ def _password(d):
     else:
         A._line(d, "w_note", 24, A.TOP + (300 if A.PORTRAIT else 256), A.W - 48, "")
     yield
-    yield from A._rep_keyboard(d)
+    yield from A._keyboard(d)
 
 
 def _back():
