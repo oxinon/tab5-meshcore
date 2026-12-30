@@ -12,6 +12,9 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
 - `app.py`: settings, API. `app_screens.py`: pages `chats`, `contacts`, `map`, `node`. `keyboard.py`: on-screen keyboard.
 - `posture.py`: landscape or upright, from the acceleration sensor (`hal.accel`). `screens.turn` then sets all places on the screen in
   `screens._arrange`, `app_screens.arrange` and `keyboard.arrange`. No fixed coordinates in the pages: every new place goes there, for both positions.
+- Design like Tab5 Home: tiles (`_card`, grid `_cell`), bar with Back on sub-pages (`_head`), lists (`_rows_card`, `_row_bg`), large values (`_big`).
+  What lies on a tile gets `bg=CARD`, input lines `on=CARD`. The fonts of the device are 27, 44 and 52 px high (small, medium, large): fields must not overlap.
+  `_card`, `_head`, `_para` are generators (`yield from`): large areas in strips (`_strips`). `pc/tests/test_steps.py` finds steps that take too long.
 - `display_lock.py`: PIN for all pages except the clock. Every change of the page in `main.display_task` goes through `go()`, which asks `gate()`.
 - `levels.py`: brightness (also while locked) and volume; `apply()` in the loop of `main.display_task`.
 - `ble_port.py`: Bluetooth (search, pairing with the PIN, connection to a node), used by `mesh_link.BleLink`. Events only remember, the loop does the rest.

@@ -1,5 +1,5 @@
 """
-Display pages of Tab5 MeshCore: "chats" (list and open conversation with keyboard), "contacts", "node".
+Display pages of Tab5 MeshCore: "chats" (channels and direct messages, open conversation with keyboard), "contacts", "map", "node".
 
 draw(d, name, cfg, full) is a generator (yield after a few drawing calls). DRAWN remembers what is on the screen; with
 full=False only what differs is drawn. So a refresh can be interrupted at any time (RESUMABLE).
@@ -46,7 +46,7 @@ DRAWN = {}
 KB = keyboard.Keyboard()
 S = {"scan": None,                          # reading a QR code: {"what": channel | contact, "state": run | found | busy | end,
                                             #   "kind", "name", "key", "text"}
-     "chat": None, "typing": False, "scroll": 0, "page": 0, "ask": None, "touched": None, "keep": False, "total": 0,
+     "chat": None, "typing": False, "scroll": 0, "page0": 0, "page1": 0, "ask": None, "touched": None, "keep": False, "total": 0,
      "contact": None, "c_page": 0, "c_type": 0, "query": "", "searching": False, "sure": None, "toast": None,
      "sel": None, "c_sel": None,            # row chosen with the arrow keys of a USB keyboard
      "rep": None,                           # managing the open contact, a repeater: {"tab": status | console, "text", "typing"}
@@ -56,97 +56,145 @@ S = {"scan": None,                          # reading a QR code: {"what": channe
      "con": None,                           # connection to the node: {"nodes", "pick": chosen node or None, "text", "busy", "note"}
      "new": None, "share": None}            # new channel: {"name", "private", "busy"}; chat id of the QR code, "me" = own contact
 DRAFTS = {}
-SET_ROW = 70                                # height of a row in the lists of settings, connections and nodes in reach
+SET_ROW = 66                                # height of a row in the lists of settings, connections and nodes in reach
 HITS = []                                   # (y, height, message) of the open conversation
 _LAYOUT = {}                                # message id -> lines, for the open conversation
 
 
 def arrange(portrait):
     """All places on the screen. Called by screens.arrange(); the page has to be drawn completely afterwards.
-    Landscape: buttons in a column on the right. Upright: lists over the whole width, buttons in a row below them."""
-    global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
+    Everything lies on tiles in a grid (_cell), like the dashboards of Tab5 Home. Landscape: buttons of the lists in a column
+    on the right. Upright: lists over the whole width, buttons in a row below them."""
+    global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, SIDE_N, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
+    global CELL_W, CELL_H, HEAD, HEAD_2, BODY, FORM, CH_BOX, CH_ALL, CH_PAGE
     global TITLE_W, QR_BTN, DEL_BTN, OLDER, NEWER, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W, N_FIELD, N_KINDS, N_SCAN, N_CREATE, N_TEXT
-    global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY
-    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_X, CT_W, CT_TOAST, ACTIONS, NODE_BOXES, NODE_SET, NODE_CON, NODE_RAD, NEAR_ROWS, CHARTS, CON_KINDS, CON_FIND, CON_Y, SET_TABS, SET_Y, SET_COLS, R_TABS, R_TITLE, M_W, M_H, M_BTN
+    global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, SCAN_BOX, SCAN_PIC, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY, SHARE_BOX
+    global FILTER_BOXES, C_SEARCH, C_Y, C_ROW, C_ADD, C_ME, CT_BOX, ACTIONS, V_BOX
+    global N_TILE, NODE_BOXES, NODE_SET, NODE_CON, NODE_RAD, NEAR_ROWS, STATS, CHARTS, CON_KINDS, CON_FIND, CON_Y, SET_TABS, SET_Y, SET_COLS
+    global R_TABS, R_TITLE, R_BOX, R_ACT, R_BOXES, M_W, M_H, M_BTN
     keyboard.arrange(portrait)
     PORTRAIT = bool(portrait)
     W, NAV_Y = (720, 1124) if portrait else (1280, 636)
+    CELL_W, CELL_H = (338, 162) if portrait else (303, 174)
     KB_Y = NAV_Y - keyboard.HEIGHT              # 388, upright 812
+    END = NAV_Y - 12                            # lower edge of the tiles
     SIDE_X, SIDE_W = W - 152, 136               # column with buttons on the right
     LIST_W = W - 32 if portrait else SIDE_X - 32
     LIST_END = W if portrait else SIDE_X - 10   # touches right of it do not belong to the list
+    # bar at the top of the sub-pages: Back, title, buttons on the right; upright some have a second row
+    HEAD, HEAD_2 = (16, TOP + 6, W - 32, 62), (16, TOP + 6, W - 32, 118 if portrait else 62)
+    y = TOP + 80
+    BODY = (16, y, W - 32, END - y)
+    FORM = (16, y, W - 32, KB_Y - 10 - y)       # tile above the keyboard: input line and what belongs to it
     three = [(16 + i * 232, 224) for i in range(3)]             # upright: three boxes side by side
     # clock page: node and latest messages
     x, y, w = (16, TOP + 504, 688) if portrait else (648, TOP + 16, 608)
     CC_NODE, CC_MSG = (x, y, w, 204), (x, y + (216 if portrait else 220), w, 320)
     CC_ROW_Y = CC_MSG[1] + 54
-    # lists: up, down, all read; "+ Channel"
+    # chats: channels and direct messages, each with its action and the buttons to page in its first line
+    CH_BOX = [_cell(0, 0, 2, 3), _cell(0, 3, 2, 3) if portrait else _cell(2, 0, 2, 3)]
+    ADD, CH_ALL = [(x + w - 152, y + 8, 140, 48) for x, y, w, _h in CH_BOX]
+    CH_PAGE = [[(x + w - 332 + i * 88, y + 8, 80, 48) for i in range(2)] for x, y, w, _h in CH_BOX]
+    ROWS = (CH_BOX[0][3] - 70) // ROW_H         # 6, upright 5
+    # contacts: up, down, number of the page, "+ Contact", own QR code
     if portrait:
         y = NAV_Y - 74
         SIDE = _row(y) + [(560, y, 144, 66)]
-        ADD = (400, y, 152, 66)
-        ROWS = (y - 6 - TOP - 6) // ROW_H       # 12
+        C_ADD = (400, y, 152, 66)
     else:
-        SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 116, SIDE_W, 96), (SIDE_X, NAV_Y - 74, SIDE_W, 66)]
-        ADD = (SIDE_X, NAV_Y - 152, SIDE_W, 66)
-        ROWS = 7
-    C_ADD, C_ME = ADD, SIDE[2]
+        SIDE = [(SIDE_X, TOP + 8, SIDE_W, 96), (SIDE_X, TOP + 114, SIDE_W, 96), (SIDE_X, END - 66, SIDE_W, 66)]
+        C_ADD = (SIDE_X, END - 142, SIDE_W, 66)
+    C_ME = SIDE[2]
     # conversation; upright its buttons are in a second row
     if portrait:
-        QR_BTN, DEL_BTN, OLDER, NEWER = [(16 + i * 174, TOP + 66, 166, 54) for i in range(4)]
-        TITLE_W, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W = 544, TOP + 126, W, W - 16, 580, 346
+        QR_BTN, DEL_BTN, OLDER, NEWER = [(24 + i * 169, TOP + 68, 161, 50) for i in range(4)]
+        TITLE_W, TEXT_W, ASK_W = W - 152 - 32, 580, 346
     else:
-        QR_BTN, DEL_BTN = (SIDE_X - 148, TOP + 6, 136, 54), (SIDE_X - 296, TOP + 6, 136, 54)
-        OLDER, NEWER = (SIDE_X, TOP + 6, SIDE_W, 54), (SIDE_X, TOP + 66, SIDE_W, 54)
-        TITLE_W, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W = 938, TOP + 66, SIDE_X - 8, SIDE_X - 24, 840, 640
-    # new channel, login at a repeater
-    N_FIELD, N_CREATE = (16, TOP + 72, SIDE_X - 28, BTN_H), (SIDE_X, TOP + 72, SIDE_W, BTN_H)
-    w = 340 if portrait else 360
-    N_KINDS = ((16, TOP + 142, w, 54), (W - 356 if portrait else 392, TOP + 142, w, 54))
-    N_SCAN, N_TEXT = ((16, TOP + 206, 688, 54), TOP + 280) if portrait else ((768, TOP + 142, 348, 54), TOP + 212)
+        DEL_BTN, QR_BTN, OLDER, NEWER = [(x, TOP + 12, w, 50) for x, w in ((754, 136), (898, 136), (1042, 104), (1154, 104))]
+        TITLE_W, TEXT_W, ASK_W = 878, 840, 640
+    AREA_Y, AREA_W, MSG_R = TOP + HEAD_2[3] + 12, W, W - 16
+    # new channel, login at a repeater: on the tile FORM
+    y = FORM[1] + 12
+    N_FIELD, N_CREATE = (30, y, W - 208, BTN_H), (W - 30 - SIDE_W, y, SIDE_W, BTN_H)
+    w = 322 if portrait else 360
+    N_KINDS = ((30, y + 70, w, 54), (46 + w, y + 70, w, 54))
+    N_SCAN, N_TEXT = ((30, y + 134, 660, 54), y + 208) if portrait else ((782, y + 70, 348, 54), y + 140)
     # reading a QR code: place of the picture, of the texts and buttons
-    SCAN_X, SCAN_Y = ((W - scanner.W) // 2, TOP + 84) if portrait else (32, TOP + 46)
-    SCAN_TX, SCAN_TY = (24, SCAN_Y + scanner.H + 32) if portrait else (SCAN_X + scanner.W + 40, TOP + 132)
-    SCAN_BACK = BACK if portrait else (SCAN_TX, TOP + 46, 120, 54)
+    if portrait:
+        SCAN_PIC = (16, TOP + 80, W - 32, scanner.H + 32)
+        SCAN_X = (W - scanner.W) // 2
+        y = SCAN_PIC[1] + SCAN_PIC[3] + 12
+        SCAN_BOX, SCAN_BACK = (16, y, W - 32, END - y), BACK
+        SCAN_TX, SCAN_TY = 36, y + 20
+    else:
+        SCAN_PIC, SCAN_X = (16, TOP + 8, scanner.W + 32, scanner.H + 32), 32
+        x = SCAN_PIC[0] + SCAN_PIC[2] + 12
+        SCAN_BOX, SCAN_BACK = (x, TOP + 8, W - 16 - x, END - TOP - 8), (x + 20, TOP + 22, 120, 54)
+        SCAN_TX, SCAN_TY = x + 20, TOP + 104
+    SCAN_Y = SCAN_PIC[1] + 16
     SCAN_ADD, SCAN_AGAIN = (SCAN_TX, SCAN_TY + 248, 240, 66), (SCAN_TX + 256, SCAN_TY + 248, 240, 66)
     # showing a QR code
-    QR_X, QR_Y = ((W - QR_SIZE) // 2, TOP + 72) if portrait else (32, TOP + 8)
-    SHARE_X = 40 if portrait else QR_X + QR_SIZE + 40
-    SHARE_BACK = BACK if portrait else (SHARE_X, TOP + 14, 120, 54)
-    SHARE_Y, SHARE_KEY = (QR_Y + QR_SIZE + 22, 8 + 8) if portrait else (TOP + 100, 8)       # texts; bytes of the key per line
-    # contacts
+    QR_X, QR_Y = ((W - QR_SIZE) // 2, TOP + 76) if portrait else (16, TOP + 8)
+    y = QR_Y + QR_SIZE + 12
+    SHARE_BOX = (16, y, W - 32, END - y) if portrait else (QR_X + QR_SIZE + 12, QR_Y, W - 28 - QR_X - QR_SIZE, QR_SIZE)
+    SHARE_X = SHARE_BOX[0] + 24
+    SHARE_BACK = BACK if portrait else (SHARE_X, TOP + 22, 120, 54)
+    SHARE_Y, SHARE_KEY = (SHARE_BOX[1] + 16, 8 + 8) if portrait else (TOP + 100, 8)       # texts; bytes of the key per line
+    # contacts: filters, list; one contact: three tiles with values, the way, the actions
     if portrait:
         FILTER_BOXES = [(16 + i % 4 * 174, TOP + 8 + i // 4 * 62, 166, 54) for i in range(6)]
         C_SEARCH = (364, TOP + 70, 340, 54)
-        C_Y, C_ROW, CT_X, CT_W, CT_TOAST = TOP + 134, 88, 220, 484, TOP + 420
-        ACTIONS = [(three[i % 3][0], TOP + 480 + i // 3 * 84, 224, 72) for i in range(9)]
-        NODE_BOXES = [(three[i % 3][0], NAV_Y - 170 + i // 3 * 84, 224, 72) for i in range(6)]
+        C_Y, C_ROW = TOP + 144, 88
+        y = BODY[1]
+        CT_BOX = [(16, y, 338, 150), (366, y, 338, 150), (16, y + 162, 688, 150), (16, y + 324, 688, 150), (16, y + 486, 688, 306)]
+        ACTIONS = _buttons(CT_BOX[4], 9, 3, 72)
+        V_BOX = BODY
     else:
         FILTER_BOXES = [(16 + i * 152, TOP + 8, 144, 54) for i in range(6)]
         C_SEARCH = (928, TOP + 8, 184, 54)
-        C_Y, C_ROW, CT_X, CT_W, CT_TOAST = TOP + 72, 72, 300, 940, 424
-        ACTIONS = [(16 + i % 4 * 314, 468 + i // 4 * 84, 306, 72) for i in range(8)]
-        NODE_BOXES = [(16 + i * 209, 540, 200, 72) for i in range(6)]
-    # settings of the node: its button on the page, tabs, first row or option, options side by side
+        C_Y, C_ROW = TOP + 82, 67
+        y = BODY[1]
+        CT_BOX = [(16, y, 303, 146), (331, y, 303, 146), (646, y, 618, 146), (16, y + 158, 1248, 106), (16, y + 276, 1248, 204)]
+        ACTIONS = _buttons(CT_BOX[4], 8, 4, 66)
+        V_BOX = BODY
+    # node: tiles of the page
+    N_TILE = {"node": _cell(0, 0), "battery": _cell(1, 0)}
     if portrait:
-        NODE_RAD, NODE_CON, NODE_SET = [(x, NAV_Y - 254, w, 72) for x, w in three]
-        CHARTS = [(16, TOP + 520 + i * 262, 688, 250) for i in range(2)]
-        CON_KINDS, CON_FIND, CON_Y = [(x, TOP + 70, w, 58) for x, w in three], (16, TOP + 136, 688, 58), TOP + 206
-        SET_TABS = [(16 + i * 174, TOP + 70, 166, 54) for i in range(4)]
-        SET_Y, SET_COLS = TOP + 140, 2
+        N_TILE.update(radio=_cell(0, 1, 2), noise=_cell(0, 2, 2), packets=_cell(0, 3), memory=_cell(1, 3), actions=_cell(0, 4, 2), log=_cell(0, 5),
+                      setup=_cell(1, 5))
     else:
-        NODE_RAD, NODE_CON, NODE_SET = (540, 456, 236, 72), (784, 456, 236, 72), (1028, 456, 236, 72)
-        CHARTS = [(16 + i * 628, 384, 620, 244) for i in range(2)]
-        CON_KINDS, CON_FIND, CON_Y = [(x, TOP + 72, w, 58) for x, w in three], (W - 356, TOP + 72, 340, 58), TOP + 142
-        SET_TABS = [(656 + i * 153, TOP + 6, 145, 54) for i in range(4)]
-        SET_Y, SET_COLS = TOP + 72, 4
-    NEAR_ROWS = (NAV_Y - CON_Y) // SET_ROW
+        N_TILE.update(radio=_cell(2, 0, 2), noise=_cell(0, 1, 2), packets=_cell(2, 1), memory=_cell(3, 1), actions=_cell(0, 2, 2), log=_cell(2, 2),
+                      setup=_cell(3, 2))
+    NODE_BOXES = _buttons(N_TILE["actions"], 6, 3, 52)
+    NODE_SET, NODE_CON = _buttons(N_TILE["setup"], 2, 1, 52)
+    x, y, w, _h = N_TILE["radio"]
+    NODE_RAD = (x + w - 136, y + 6, 124, 34)
+    # radio, connection, settings of the node; WiFi: rows of boxes and lists
+    x, y, w, h = BODY
+    if portrait:
+        STATS = (x, y, w, 456)
+        CHARTS = [(x, y + 468 + i * 258, w, 246) for i in range(2)]
+        CON_KINDS, CON_FIND, CON_Y = [(a, y, b, 54) for a, b in three], (16, y + 62, 688, 54), y + 136
+        SET_TABS = [(24 + i * 169, TOP + 68, 161, 50) for i in range(4)]
+        SET_COLS = 2
+    else:
+        STATS = (x, y, w, 236)
+        CHARTS = [(x + i * 630, y + 248, 618, h - 248) for i in range(2)]
+        CON_KINDS, CON_FIND, CON_Y = [(a, y, b, 54) for a, b in three], (W - 356, y, 340, 54), y + 74
+        SET_TABS = [(654 + i * 152, TOP + 12, 144, 50) for i in range(4)]
+        SET_COLS = 4
+    SET_Y = TOP + HEAD_2[3] + 26
+    NEAR_ROWS = (END - 8 - CON_Y) // SET_ROW
     # managing a repeater
-    R_TABS = (("status", "Status", (SIDE_X - 148, TOP + 6, 136, 54)), ("console", "Console", (SIDE_X, TOP + 6, SIDE_W, 54)))
-    R_TITLE = 250 if portrait else 640
+    R_TABS = (("status", "Status", (W - 310, TOP + 12, 140, 50)), ("console", "Console", (W - 162, TOP + 12, 140, 50)))
+    R_TITLE = W - 310 - 152 - 12
+    R_BOX = (x, y, w, 594) if portrait else (x, y, w, 298)
+    y += R_BOX[3] + 12
+    R_ACT = (x, y, w, 218) if portrait else (x, y, w, END - y)
+    R_BOXES = _buttons(R_ACT, 6, 3 if portrait else 6, 72)
     # The map starts at (0, TOP); below it one line of text, upright two
-    M_W, M_H = (W, NAV_Y - TOP - 150) if portrait else (SIDE_X - 12, NAV_Y - TOP - 44)
-    M_BTN = [(16 + i * 139, NAV_Y - 74, 132, 66) if portrait else (SIDE_X, TOP + 8 + i * 112, SIDE_W, 96) for i in range(5)]
+    M_W, M_H = (W, NAV_Y - TOP - 162) if portrait else (SIDE_X - 12, NAV_Y - TOP - 52)
+    M_BTN = [(16 + i * 139, NAV_Y - 74, 132, 66) if portrait else (SIDE_X, TOP + 8 + i * 112, SIDE_W, 100) for i in range(5)]
     # nothing of the old picture counts any more
     DRAWN.clear()
     _LAYOUT.clear()
@@ -156,6 +204,18 @@ def arrange(portrait):
 def _row(y):
     """Upright: buttons Up and Down of a list in a row at y"""
     return [(16, y, 104, 66), (128, y, 104, 66)]
+
+
+def _cell(cx, cy, w=1, h=1):
+    """A tile in the grid: 4 x 3 cells, upright 2 x 6 -> (x, y, width, height)"""
+    return 16 + cx * (CELL_W + 12), TOP + 13 + cy * (CELL_H + 12), w * CELL_W + (w - 1) * 12, h * CELL_H + (h - 1) * 12
+
+
+def _buttons(tile, n, cols, h):
+    """n buttons below the title of a tile"""
+    x, y, w, _h = tile
+    bw = (w - 32 - (cols - 1) * 8) // cols
+    return [(x + 16 + i % cols * (bw + 8), y + 46 + i // cols * (h + 8), bw, h) for i in range(n)]
 
 
 def _refresh(ms=0):
@@ -178,7 +238,7 @@ def on_nav(name):
         S["keep"] = False
         return
     _close_chat()
-    S.update(page=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None, set=None, con=None, tele=False, rad=None)
+    S.update(page0=0, page1=0, contact=None, searching=False, sure=None, sel=None, c_sel=None, new=None, scan=None, rep=None, set=None, con=None, tele=False, rad=None)
     if name != "contacts":
         S.update(c_page=0, query="")
 
@@ -223,17 +283,112 @@ def _new(key, sig):
     return True
 
 
-def _button(d, key, box, label, active=False, color=None, off=False):
+def _button(d, key, box, label, active=False, color=None, off=False, bg=disp.BLACK):
+    """bg: what is behind the button, the page (black) or a tile"""
     old = DRAWN.get(key)
     if not _new(key, (box, label, active, color, off)):
         return
     x, y, w, h = box
-    fill = (color or disp.ACCENT) if active else disp.BUTTON
+    fill = (color or disp.ACCENT) if active else disp.BUTTON if bg == disp.BLACK else gfx.CARD_LINE
     if not old or old[0] != box:                    # at the same place the button simply covers the old one, without a dark moment
-        d.rect(x, y, w + 1, h + 1, disp.BLACK, fill=True)
+        d.rect(x, y, w + 1, h + 1, bg, fill=True)
     d.round_rect(x, y, x + w, y + h, 12, fill)
     col = gfx.ink(fill) if active else disp.FG_FAINT if off else color or disp.FG
     put(d, label, x + (w - width(d, label)) // 2, y + h // 2 - 14, col, bg=fill)
+
+
+def _tint(color):
+    """Coloured background of a row or a message. In a light colour scheme it would stay dark and the text could not be read:
+    there a grey, which display.themed makes light."""
+    return 0x34383E if disp._lum(disp.themed(disp.BLACK)) > 128 else color
+
+
+def _strips(d, x, y, w, h, color=CARD):
+    """Large area in strips of at most 7 ms (generator)"""
+    while h > 0:
+        n = min(max(20, 160000 // w), h)
+        d.rect(x, y, w, n, color, fill=True)
+        y += n
+        h -= n
+        yield
+
+
+def _tile(d, x, y, w, h):
+    """Empty tile in strips: a large one in one go would hold up the loop for up to 30 ms (generator)."""
+    if w * h <= 90000 or h < 100:
+        d.round_rect(x, y, x + w - 1, y + h - 1, 16, CARD)
+        yield
+        return
+    d.round_rect(x, y, x + w - 1, y + 39, 16, CARD)
+    yield from _strips(d, x, y + 20, w, h - 40)
+    d.round_rect(x, y + h - 40, x + w - 1, y + h - 1, 16, CARD)
+    yield
+
+
+def _card(d, key, box, title="", right=""):
+    """Tile with a title (generator). Its values are written over the old ones, so it is only drawn once."""
+    x, y, w, h = box
+    if DRAWN.get(("card", key)) != box:
+        yield from _tile(d, x, y, w, h)
+        DRAWN[("card", key)] = box                  # only now: if a tap interrupts it, it is drawn again
+    if title:
+        _line(d, ("title", key), x + 20, y + 10, w - 40, title, disp.ACCENT, bg=CARD, right=right)
+        yield
+
+
+def _card_cut(d, key, box, cut):
+    """Tile in two parts: the upper one stays when the on-screen keyboard comes or goes (_foot clears from `cut` on)."""
+    x, y, w, h = box
+    if DRAWN.get(("card", key)) != (x, y, w, cut):
+        d.round_rect(x, y, x + w - 1, y + 39, 16, CARD)
+        yield from _strips(d, x, y + 20, w, cut - y - 20)
+        DRAWN[("card", key)] = (x, y, w, cut)
+    if DRAWN.get(("card_end", key)) != box:
+        yield from _strips(d, x, cut, w, y + h - 20 - cut)
+        d.round_rect(x, y + h - 40, x + w - 1, y + h - 1, 16, CARD)
+        DRAWN[("card_end", key)] = box
+        yield
+
+
+def _head(d, title, w, right="", box=None):
+    """Bar at the top of a sub-page: Back and the title; w: width of the title (generator)"""
+    yield from _card(d, "head", box or HEAD)
+    _button(d, "back", BACK, "Back", bg=CARD)
+    yield
+    _line(d, "title", 152, TOP + 23, w, title, disp.ACCENT, bg=CARD, right=right)
+    yield
+
+
+def _big(d, key, x, y, w, text, color=disp.FG, size="large", h=52):
+    """A large value on a tile, smaller if it does not fit; h: height of its field.
+    The fonts of the device are 52, 49 (56) and 44 (40) px high, all with the same baseline here."""
+    if not _new(key, (x, y, w, text, color)):
+        return
+    d.rect(x, y, w, h, CARD, fill=True)
+    size = d.fit_size(text, size, w)
+    if d._px(size) <= 24:                           # long texts: the usual line in the middle of the field
+        put(d, fit(d, text, "small", w), x, y + h // 2 - 15, color, "small", CARD)
+    else:
+        d.text(text, x, y + {56: 3, 40: 7}.get(d._px(size), 0), color, size=size, bg=CARD)
+
+
+def _rows_card(d, key, y, n):
+    """Tile behind a list of n rows (SET_ROW) that starts at y"""
+    yield from _card(d, key, (16, y - 8, W - 32, n * SET_ROW + 16))
+
+
+def _row_bg(d, y, line):
+    """Empty row of a list on its tile; line: to the row above"""
+    d.rect(24, y, W - 48, SET_ROW, CARD, fill=True)
+    if line:
+        d.hline(36, y, W - 72, gfx.CARD_LINE)
+
+
+def _gone(d, key, box, bg=CARD):
+    """Something that is only there at times: clear its place."""
+    if _new(key, None):
+        x, y, w, h = box
+        d.rect(x, y, w + 1, h + 1, bg, fill=True)
 
 
 def _star(d, x, y, color=None):
@@ -280,43 +435,47 @@ def _keyboard(d):
         _refresh(150)
 
 
-def _field(d, key, box, text, hint, active=True, count=None):
+def _field(d, key, box, text, hint, active=True, count=None, on=disp.BLACK):
     """Input line. Everything is written over the old text: nothing may light up or go dark while typing.
-    count: number on the right, red below 0"""
+    count: number on the right, red below 0; on: what is behind it, the page or a tile"""
     old, sig = DRAWN.get(key), (box, active, text, hint, count)
     if old == sig:
         return
     DRAWN[key] = sig
     x, y, w, h = box
+    bg = CARD if on == disp.BLACK else disp.BLACK
     if not old or old[0] != box:
-        d.rect(x, y, w + 1, h + 1, disp.BLACK, fill=True)
+        d.rect(x, y, w + 1, h + 1, on, fill=True)
+        d.round_rect(x, y, x + w - 1, y + h - 1, 12, bg)
         old = None
     if not old or old[1] != active:
-        d.round_frame(x, y, x + w, y + h, 12, disp.ACCENT if active else disp.FG_FAINT)
+        d.round_frame(x, y, x + w, y + h, 12, disp.ACCENT if active else gfx.CARD_LINE)
     t = tail(d, shown(text), "small", w - (60 if count is None else 120))
     hint = fit(d, hint, "small", w - (60 if count is None else 120))
     end = right = x + w - 16
     if count is not None:
         end = right - width(d, str(count), "tiny")
-    d.rect(x + 8, y + 12, 12, 34, disp.BLACK, fill=True)        # the cursor in front of a hint
+    d.rect(x + 8, y + 12, 12, 34, bg, fill=True)                # the cursor in front of a hint
     if t or hint:
-        put(d, t or hint, x + 20, y + 15, disp.FG if t else disp.FG_DIM)
+        put(d, t or hint, x + 20, y + 15, disp.FG if t else disp.FG_DIM, bg=bg)
     e = x + 20 + width(d, t or hint)
-    d.rect(e, y + 12, end - e, 34, disp.BLACK, fill=True)
+    d.rect(e, y + 12, end - e, 34, bg, fill=True)
     if count is not None:
-        draw_right(d, str(count), right, y + 18, disp.ALERT_RED if count < 0 else disp.FG_DIM, "tiny")
+        draw_right(d, str(count), right, y + 18, disp.ALERT_RED if count < 0 else disp.FG_DIM, "tiny", bg)
     if active:                                      # not higher than the text, which then covers it
         d.rect(x + (14 if hint and not t else 22 + width(d, t + "." if t.endswith(" ") else t)), y + 16, 2, 24, disp.ACCENT, fill=True)
 
 
-def _para(d, key, x, y, text, color=disp.FG):
-    """A sentence over the whole width: one line, upright up to two."""
+def _para(d, key, x, y, text, color=disp.FG, bg=disp.BLACK):
+    """A sentence over the whole width: one line, upright up to two (generator)."""
     if not PORTRAIT:
-        _line(d, key, x, y, W - 2 * x, text, color)
+        _line(d, key, x, y, W - 2 * x, text, color, bg=bg)
+        yield
     elif _new(key, (text, color)):
         lines = wrap(d, text, "small", W - 2 * x)
         for i in range(2):
-            _line(d, (key, i), x, y + i * 36, W - 2 * x, " ".join(lines[1:]) if i else lines[0], color)
+            _line(d, (key, i), x, y + i * 36, W - 2 * x, " ".join(lines[1:]) if i else lines[0], color, bg=bg)
+            yield
 
 
 def _when(ts, cfg):
@@ -533,7 +692,7 @@ def touch_clock(x, y, locked=False):
 # ---------------------------------------------------------------------
 # List of chats
 # ---------------------------------------------------------------------
-ROW_H = 80
+ROW_H = 78
 SELECTED = 0x4A4030                         # row chosen with the arrow keys
 
 
@@ -552,83 +711,113 @@ def _pages(n, rows, key):
 
 
 def _side(d, page, last, side, count=""):
-    """Buttons to page through a list, number of the page, number of entries"""
+    """Buttons to page through a list; a small tile with the number of the page and of the entries"""
     _button(d, "up", side[0], "Up", off=page == 0)
     _button(d, "down", side[1], "Down", off=page >= last)
-    x, y, w = (244, side[0][1] + (2 if count else 18), 148) if PORTRAIT else (SIDE_X, TOP + 224, SIDE_W)
-    _line(d, "page", x, y, w, "{} / {}".format(page + 1, last + 1), disp.FG_DIM)
-    if count:
-        _line(d, "count", x, y + 32, w, count, disp.FG_DIM)
+    yield
+    box = (240, side[0][1], 148, 66) if PORTRAIT else (SIDE_X, TOP + 220, SIDE_W, 84)
+    yield from _card(d, "side", box)
+    x, y, w, h = box
+    _line(d, "page", x + 14, y + h // 2 - 30, w - 28, "{} / {}".format(page + 1, last + 1), disp.FG, bg=CARD)
+    _line(d, "count", x + 14, y + h // 2 + 1, w - 28, count, disp.FG_DIM, bg=CARD)
+    yield
+
+
+def _chat_lists():
+    """-> channels, direct messages"""
+    left, right = [], []
+    for c in app.M.chat_list():
+        (right if mesh_store.is_dm(c) else left).append(c)
+    return left, right
+
+
+def _chat_row(d, cfg, at, x, y, w, cid, chosen):
+    """One line of a list of chats; at: (tile, row)"""
+    M = app.M
+    key = ("row",) + at
+    if cid is None:
+        if isinstance(DRAWN.get(key), tuple):       # there was a chat before
+            _new(key, "")
+            d.rect(x + 8, y, w - 16, ROW_H, CARD, fill=True)
+            yield
+        return
+    text, ts, unread, mention = _preview(cid)
+    sig = (cid, M.chat_name(cid), text, _when(ts, cfg) if ts else "", unread, mention, chosen, at[0] and M.is_fav(M.contact_of(cid)))
+    if not _new(key, sig):
+        return
+    bg = _tint(SELECTED) if chosen else CARD
+    d.rect(x + 8, y, w - 16, ROW_H, bg, fill=True)
+    if at[1]:
+        d.hline(x + 20, y, w - 40, gfx.CARD_LINE)
+    if unread:
+        d.rect(x + 8, y + 12, 5, ROW_H - 24, disp.ACCENT, fill=True)
+    yield
+    xr = x + w - 20
+    if sig[3]:
+        draw_right(d, sig[3], xr, y + 11, disp.FG_DIM, "tiny", bg)
+    if sig[7]:
+        _star(d, x + 32, y + 23)
+    put(d, fit(d, shown(sig[1]), "small", w - (152 if sig[7] else 122)), x + (52 if sig[7] else 22), y + 9, disp.FG, "small", bg)
+    yield
+    room = w - 42
+    if unread:
+        room = gfx.chip(d, xr, y + 36, ("@ " if mention else "") + str(unread), disp.ACCENT) - x - 34
+    put(d, fit(d, text, "small", room), x + 22, y + 41, disp.FG if unread else disp.FG_DIM, "small", bg)
+    yield
 
 
 def _chats(d, cfg):
     M = app.M
-    ids = M.chat_list()
-    last = _pages(len(ids), ROWS, "page")
-    _side(d, S["page"], last, SIDE)
-    yield
-    _button(d, "all", SIDE[2], "All read", off=not M.unread()[0])
-    _button(d, "add", ADD, "+ Channel", off=not M.online)
-    yield
-    first = S["page"] * ROWS
-    for i in range(ROWS):
-        y = TOP + 6 + i * ROW_H
-        cid = ids[first + i] if first + i < len(ids) else None
-        if cid is None:
-            text = ""
-            if not ids and i == 0:
-                text = shown(M.text) if M.state != "online" else "No channels on the node"
-            if _new(("row", i), text):
-                d.clear_rect(16, y, LIST_W + 8, ROW_H - 6)
-                if text:
-                    put(d, fit(d, text, "small", LIST_W - 40), 40, y + 24, disp.FG_DIM)
-                yield
-            continue
-        text, ts, unread, mention = _preview(cid)
-        dm = mesh_store.is_dm(cid)
-        sig = (cid, M.chat_name(cid), text, _when(ts, cfg) if ts else "", unread, mention, first + i == S["sel"], dm and M.is_fav(M.contact_of(cid)))
-        if not _new(("row", i), sig):
-            continue
-        bg = SELECTED if sig[6] else CARD
-        d.rect(16, y, LIST_W, ROW_H - 6, bg, fill=True)
-        d.rect(16, y, 6, ROW_H - 6, disp.ACCENT if unread else disp.UP if dm else disp.FG_FAINT, fill=True)
+    for k, ids in enumerate(_chat_lists()):
+        x, y, w, h = CH_BOX[k]
+        last = _pages(len(ids), ROWS, "page%d" % k)
+        page = S["page%d" % k]
+        yield from _card(d, k, CH_BOX[k])
+        _line(d, ("title", k), x + 20, y + 18, w - 20 - 340, ("CHANNELS", "DIRECT")[k] + ("  {} / {}".format(page + 1, last + 1) if last else ""), disp.ACCENT, bg=CARD)
         yield
-        xr = 16 + LIST_W - 20
-        if sig[3]:
-            draw_right(d, sig[3], xr, y + 8, disp.FG_DIM, "tiny", bg)
-        if sig[7]:
-            _star(d, 51, y + 21)
-        put(d, fit(d, shown(sig[1]), "small", LIST_W - (190 if sig[7] else 160)), 70 if sig[7] else 40, y + 7, disp.FG, "small", bg)
+        for i, label in enumerate(("Up", "Down")):
+            if last:
+                _button(d, ("pg", k, i), CH_PAGE[k][i], label, off=page == (0, last)[i], bg=CARD)
+            else:
+                _gone(d, ("pg", k, i), CH_PAGE[k][i])
+        if k:
+            _button(d, "all", CH_ALL, "All read", off=not M.unread()[0], bg=CARD)
+        else:
+            _button(d, "add", ADD, "+ Channel", off=not M.online, bg=CARD)
         yield
-        room = LIST_W - 60
-        if unread:
-            left = gfx.chip(d, xr, y + 34, ("@ " if mention else "") + str(unread), disp.ACCENT)
-            room = left - 60
-        put(d, fit(d, text, "small", room), 40, y + 39, disp.FG if unread else disp.FG_DIM, "small", bg)
-        yield
+        sel = S["sel"] if S["sel"] is None or not k else S["sel"] - len(_chat_lists()[0])
+        for i in range(ROWS):
+            n = page * ROWS + i
+            yield from _chat_row(d, cfg, (k, i), x, y + 62 + i * ROW_H, w, ids[n] if n < len(ids) else None, n == sel)
+        if not ids:
+            text = "No direct messages yet" if k else shown(M.text) if M.state != "online" else "No channels on the node"
+            if _new(("row", k, 0), text):
+                d.rect(x + 8, y + 62, w - 16, ROW_H, CARD, fill=True)
+                put(d, fit(d, text, "small", w - 40), x + 20, y + 84, disp.FG_DIM, "small", CARD)
 
 
 def _touch_chats(x, y):
     M = app.M
-    ids = M.chat_list()
-    if x >= LIST_END or y >= SIDE[2][1] - 4 and PORTRAIT:
-        for i, step in ((0, -1), (1, 1)):
-            if gfx.hit(SIDE[i], x, y, 6):
-                S["page"] += step
-                _pages(len(ids), ROWS, "page")
-                return True
-        if gfx.hit(SIDE[2], x, y, 6):
-            M.read_all()
-            return True
-        if gfx.hit(ADD, x, y, 6) and M.online:
-            start_new()
-            return "full"
-        return False
-    i = (y - TOP - 6) // ROW_H
-    n = S["page"] * ROWS + i
-    if 0 <= i < ROWS and n < len(ids):
-        open_chat(ids[n])
+    if gfx.hit(CH_ALL, x, y, 6):
+        M.read_all()
+        return True
+    if gfx.hit(ADD, x, y, 6) and M.online:
+        start_new()
         return "full"
+    for k, ids in enumerate(_chat_lists()):
+        key = "page%d" % k
+        if len(ids) > ROWS:
+            for i, step in ((0, -1), (1, 1)):
+                if gfx.hit(CH_PAGE[k][i], x, y, 4):
+                    S[key] += step
+                    _pages(len(ids), ROWS, key)
+                    return True
+        bx, by, bw, _h = CH_BOX[k]
+        i = (y - by - 62) // ROW_H
+        n = S[key] * ROWS + i
+        if bx <= x < bx + bw and 0 <= i < ROWS and n < len(ids):
+            open_chat(ids[n])
+            return "full"
     return False
 
 
@@ -638,7 +827,7 @@ def _touch_chats(x, y):
 HEAD_H = 24
 TEXT_H = 30
 GAP = 10
-BACK = (16, TOP + 6, 120, 54)
+BACK = (22, TOP + 12, 116, 50)
 ROUND = 8                                   # corners of the messages; the buttons have 14
 
 
@@ -701,6 +890,7 @@ def _rows(d, msgs, dm, cfg, need):
         _BUF.append((HEAD_H, "head", m["own"], w, left, right, col, m))
         _BUF.append((GAP, "gap", False, 0, "", "", 0, None))
         h += len(lines) * TEXT_H + HEAD_H + GAP
+        yield                                       # measuring the texts and the local time take their time as well
         if h >= need:
             break
     S["total"] = h
@@ -718,23 +908,24 @@ def _conversation(d, cfg):
     if chat and chat["unread"] and S["scroll"] == 0 and hal.ticks_diff(hal.ticks_ms(), S["touched"] or 0) < READ_MS:
         M.read(cid)
     # head
-    _button(d, "back", BACK, "Back")
+    yield from _card(d, "head", HEAD_2)
+    _button(d, "back", BACK, "Back", bg=CARD)
     if dm:
         c = M.contact_of(cid)
         info = (P.TYPES.get(c["type"], "") + ", " + _route(c["hops"])) if c else "unknown sender"
         room = c is not None and c["type"] == P.ROOM
         if room:
-            _button(d, "login", QR_BTN, "Room" if M.repeaters.session(c["key"])["role"] else "Log in")
+            _button(d, "login", QR_BTN, "Room" if M.repeaters.session(c["key"])["role"] else "Log in", bg=CARD)
     else:
         info = "Channel"
         gone = M.slot_of(cid) is None
-        _button(d, "qr", QR_BTN, "QR code", off=gone)
+        _button(d, "qr", QR_BTN, "QR code", off=gone, bg=CARD)
         ask = _asks(("channel", cid))
         off = gone or not M.online
-        _button(d, "del", DEL_BTN, "Really?" if ask else "Delete", active=ask, color=None if off else disp.ALERT_RED, off=off)
+        _button(d, "del", DEL_BTN, "Really?" if ask else "Delete", active=ask, color=None if off else disp.ALERT_RED, off=off, bg=CARD)
         t = _toast()
-        info = "Key and messages will be gone" if ask else fit(d, t[0], "small", TITLE_W - 124 if PORTRAIT else 420) if t else "Channel"
-    _line(d, "title", 160, TOP + 20, TITLE_W if PORTRAIT or dm and not room else TITLE_W - (148 if dm else 296), shown(M.chat_name(cid)), disp.ACCENT,
+        info = "Key and messages will be gone" if ask else fit(d, t[0], "small", TITLE_W - 124 if PORTRAIT else 380) if t else "Channel"
+    _line(d, "title", 152, TOP + 23, TITLE_W if PORTRAIT or dm and not room else TITLE_W - (144 if dm else 288), shown(M.chat_name(cid)), disp.ACCENT, bg=CARD,
           right=info if M.online else shown("not connected"))
     yield
     area = _area_h()
@@ -746,8 +937,8 @@ def _conversation(d, cfg):
     # messages
     yield from _rows(d, msgs, dm, cfg, S["scroll"] + area + 200)
     S["scroll"] = max(0, min(S["scroll"], S["total"] - area))
-    _button(d, "older", OLDER, "Older", off=S["scroll"] >= S["total"] - area)
-    _button(d, "newer", NEWER, "Newer", off=S["scroll"] == 0)
+    _button(d, "older", OLDER, "Older", off=S["scroll"] >= S["total"] - area, bg=CARD)
+    _button(d, "newer", NEWER, "Newer", off=S["scroll"] == 0, bg=CARD)
     yield
     y = AREA_Y + min(area, S["total"]) + S["scroll"]
     view = []
@@ -783,7 +974,7 @@ def _conversation(d, cfg):
             continue
         _h, kind, own, w, left, right, col, m = r
         x = MSG_R - w if own else 16
-        bg = OWN if own else CARD
+        bg = _tint(OWN) if own else CARD
         d.clear_rect(0, yy, x, hh)
         d.clear_rect(x + w, yy, AREA_W - x - w, hh)
         if kind == "text":
@@ -800,7 +991,7 @@ def _conversation(d, cfg):
         yield
 
 
-C_HEAD = ("back", "login", "qr", "del", "title", "older", "newer")
+C_HEAD = (("card", "head"), "back", "login", "qr", "del", "title", "older", "newer")
 
 
 def _free(cells, a, b):
@@ -820,6 +1011,7 @@ def _input(d, cid):
         if "extra" not in DRAWN:
             d.rect(16, y, SIDE_X - 27, BTN_H + 1, disp.BLACK, fill=True)
         _button(d, "field", (16, y, ASK_W, BTN_H), "Send this message again?", off=True)
+        yield
         _button(d, "extra", (ASK_W + 28, y, SIDE_X - ASK_W - 40, BTN_H), "Send again", active=True)
         yield
         _button(d, "send", (SIDE_X, y, SIDE_W, BTN_H), "Cancel")
@@ -965,15 +1157,16 @@ def _new_channel(d):
     n = S["new"]
     name = _new_name()
     ready = bool(name) and len(name.encode()) <= 31 and not n["busy"] and app.M.online
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, W - 380 if not PORTRAIT else 540, "New channel", disp.ACCENT)
+    yield from _head(d, "New channel", W - 190)
+    yield from _card(d, "form", FORM)
     yield
-    _field(d, "n_field", N_FIELD, n["name"], "Name")
+    _field(d, "n_field", N_FIELD, n["name"], "Name", on=CARD)
     yield
-    _button(d, "n_ok", N_CREATE, "Create", active=ready, off=not ready)
-    _button(d, "n_private", N_KINDS[0], "Private, with QR code", active=n["private"])
-    _button(d, "n_open", N_KINDS[1], "Open, by its name", active=not n["private"])
-    _button(d, "n_scan", N_SCAN, "Scan a QR code", off=scanner.camera is None)
+    _button(d, "n_ok", N_CREATE, "Create", active=ready, off=not ready, bg=CARD)
+    _button(d, "n_private", N_KINDS[0], "Private, with QR code", active=n["private"], bg=CARD)
+    yield
+    _button(d, "n_open", N_KINDS[1], "Open, by its name", active=not n["private"], bg=CARD)
+    _button(d, "n_scan", N_SCAN, "Scan a QR code", off=scanner.camera is None, bg=CARD)
     yield
     if n["private"]:
         a, b = "Gets a random key. Only those you give the QR code to can read and write.", ""
@@ -988,8 +1181,8 @@ def _new_channel(d):
         b = "Please wait ..."
     elif t:
         b = t[0]
-    _para(d, "n_a", 24, N_TEXT, a, disp.FG_DIM)
-    _para(d, "n_b", 24, N_TEXT + (84 if PORTRAIT else 38), shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM)
+    yield from _para(d, "n_a", 36, N_TEXT, a, disp.FG_DIM, CARD)
+    yield from _para(d, "n_b", 36, N_TEXT + (84 if PORTRAIT else 38), shown(b), disp.AMBER if t or len(name.encode()) > 31 else disp.FG_DIM, CARD)
     yield
     yield from _keyboard(d)
 
@@ -1084,14 +1277,19 @@ def start_scan(what="channel"):
 
 def _scan(d):
     s, M = S["scan"], app.M
-    _button(d, "back", SCAN_BACK, "Back")
+    if PORTRAIT:
+        yield from _card(d, "head", HEAD)
+    yield from _card(d, "pic", SCAN_PIC)
+    yield from _card(d, "scan", SCAN_BOX)
+    yield
+    _button(d, "back", SCAN_BACK, "Back", bg=CARD)
     run, found = s["state"] == "run", s["state"] in ("found", "busy")
     if _new("scan_dark", run):
         d.rect(SCAN_X, SCAN_Y, scanner.W, scanner.H, CARD, fill=True)
     DRAWN["scan_box"] = 1                           # from now on the camera may draw there
     yield
-    w = W - SCAN_TX - 24
-    _line(d, "title", SCAN_TX, SCAN_TY, w, ("Channel found" if s["what"] == "channel" else P.TYPES[s["kind"]] + " found") if found else "Scan a QR code", disp.ACCENT)
+    w = W - SCAN_TX - 36
+    _line(d, "title", SCAN_TX, SCAN_TY, w, ("Channel found" if s["what"] == "channel" else P.TYPES[s["kind"]] + " found") if found else "Scan a QR code", disp.ACCENT, bg=CARD)
     if found:
         key = s["key"]
         a, b = shown(s["name"]), "Key " + P.hexs(key)[:8] + " ..."
@@ -1100,19 +1298,21 @@ def _scan(d):
         a, b = ("Hold the code of the {} in front of the".format(s["what"]), "camera, completely in the picture.") if run else ("The camera is off.", "")
         note = s["text"]
     t = _toast()
-    _line(d, "s_a", SCAN_TX, SCAN_TY + 56, w, a)
-    _line(d, "s_b", SCAN_TX, SCAN_TY + 94, w, b, disp.FG_DIM if found else disp.FG)
-    _line(d, "s_note", SCAN_TX, SCAN_TY + 158, w, t[0] if t else shown(note), disp.AMBER)
+    yield
+    _line(d, "s_a", SCAN_TX, SCAN_TY + 56, w, a, bg=CARD)
+    yield
+    _line(d, "s_b", SCAN_TX, SCAN_TY + 94, w, b, disp.FG_DIM if found else disp.FG, bg=CARD)
+    _line(d, "s_note", SCAN_TX, SCAN_TY + 158, w, t[0] if t else shown(note), disp.AMBER, bg=CARD)
     yield
     if found:
         off = s["state"] == "busy" or not M.online
-        _button(d, "s_add", SCAN_ADD, "Add " + s["what"], active=not off, off=off)
-    elif _new("s_add", None):
-        d.clear_rect(*SCAN_ADD)
+        _button(d, "s_add", SCAN_ADD, "Add " + s["what"], active=not off, off=off, bg=CARD)
+    else:
+        _gone(d, "s_add", SCAN_ADD)
     if not run:
-        _button(d, "s_again", SCAN_AGAIN, "Scan again", off=s["state"] == "busy")
-    elif _new("s_again", None):
-        d.clear_rect(*SCAN_AGAIN)
+        _button(d, "s_again", SCAN_AGAIN, "Scan again", off=s["state"] == "busy", bg=CARD)
+    else:
+        _gone(d, "s_again", SCAN_AGAIN)
     yield
 
 
@@ -1211,13 +1411,17 @@ def _share(d):
                 a = b + 1
             yield
     x, y = SHARE_X, SHARE_Y
-    w = W - x - 24
-    _button(d, "back", SHARE_BACK, "Back")
+    w = SHARE_BOX[0] + SHARE_BOX[2] - 20 - x
+    if PORTRAIT:
+        yield from _card(d, "head", HEAD)
+    yield from _card(d, "share", SHARE_BOX)
+    _button(d, "back", SHARE_BACK, "Back", bg=CARD)
+    yield
     if me:
         name = shown(M.info["name"]) if link else shown("not connected to the node")
     else:
         name = shown(M.chat_name(cid)) if link else "The channel does not exist any more"
-    _line(d, "title", x, y, w, name, disp.ACCENT)
+    _line(d, "title", x, y, w, name, disp.ACCENT, bg=CARD)
     yield
     if me:
         key = P.unhex(M.info["key"]) if link else b""
@@ -1232,13 +1436,14 @@ def _share(d):
     else:
         lines += ("The code contains the key: everybody", "who has it can read and write.")
     for i, t in enumerate(lines if link else ()):
-        _line(d, ("st", i), x, y + (46 if PORTRAIT else 56) + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM)
+        _line(d, ("st", i), x, y + (46 if PORTRAIT else 56) + i * 38, w, t, disp.FG if i < 2 else disp.FG_DIM, bg=CARD)
         yield
     if link:
         y += 250 if PORTRAIT else 280
-        _line(d, "k0", x, y, w, "Public key" if me else "Key", disp.FG_DIM)
+        _line(d, "k0", x, y, w, "Public key" if me else "Key", disp.FG_DIM, bg=CARD)
         for i in range(0, len(key), SHARE_KEY):
-            _line(d, ("k", i), x, y + 38 + i // SHARE_KEY * 34, w, P.hexs(key[i:i + SHARE_KEY]))
+            _line(d, ("k", i), x, y + 38 + i // SHARE_KEY * 34, w, P.hexs(key[i:i + SHARE_KEY]), bg=CARD)
+            yield
 
 
 def _touch_share(x, y):
@@ -1296,13 +1501,21 @@ def key(name, k):
 
 
 def _key_chats(k):
-    ids = app.M.chat_list()
-    n = _choose(k, S["sel"], len(ids), ROWS)
+    left, right = _chat_lists()
+    ids, sel = left + right, S["sel"]
+    n = _choose(k, sel, len(ids), ROWS)
+    if k in ("LEFT", "RIGHT") and ids:              # to the other tile, same row
+        i = 0 if sel is None else sel - len(left) if sel >= len(left) else sel
+        n = min(i, len(left) - 1) if k == "LEFT" and left else len(left) + min(i, len(right) - 1) if right else sel
     if n is not None:
-        S.update(sel=n, page=n // ROWS)
+        S["sel"] = n
+        if n < len(left):
+            S["page0"] = n // ROWS
+        else:
+            S["page1"] = (n - len(left)) // ROWS
         return True
-    if k == "ENTER" and S["sel"] is not None and S["sel"] < len(ids):
-        open_chat(ids[S["sel"]])
+    if k == "ENTER" and sel is not None and sel < len(ids):
+        open_chat(ids[sel])
         return "full"
     return False
 
@@ -1405,8 +1618,8 @@ FILTERS = (("All", None), ("Favourites", mesh.FAV), ("Chats", P.CHAT), ("Repeate
 def _c_rows(typing=None):
     typing = S["searching"] if typing is None else typing
     if PORTRAIT:
-        return ((KB_Y - 74 if typing else SIDE[0][1]) - 6 - C_Y) // C_ROW
-    return ((KB_Y - 4 if typing else NAV_Y - 2) - C_Y) // C_ROW
+        return ((KB_Y - 74 if typing else SIDE[0][1]) - 20 - C_Y) // C_ROW
+    return ((KB_Y if typing else NAV_Y) - 20 - C_Y) // C_ROW
 
 
 def _c_side():
@@ -1429,19 +1642,26 @@ def _contacts(d, cfg):
         yield
     label = shown(S["query"]) if S["query"] else "Search"
     _button(d, "search", C_SEARCH, fit(d, label, "small", 180), active=S["searching"] or bool(S["query"]))
+    yield
     found = _found()
+    yield
     rows = _c_rows()
-    n = _c_rows(True)
-    yield from _foot(d, S["searching"], C_Y + n * C_ROW,
-                     lambda k: (k[1] < n if k[0] == "c" else k[0] == "filter") if isinstance(k, tuple) else k == "search" or not PORTRAIT and k in ("up", "down", "page", "count"))
+    n = _c_rows(True) - 1                           # rows that stay when the keyboard comes; one more would cover the end of the tile
+    cut = C_Y + n * C_ROW
+    side = ("up", "down")
+    yield from _foot(d, S["searching"], cut,
+                     lambda k: not PORTRAIT and k in side or k in ("search", ("card", "list")) or isinstance(k, tuple) and (k[0] == "filter" or k[0] == "c" and k[1] < n))
+    yield from _card_cut(d, "list", (16, C_Y - 8, LIST_W, rows * C_ROW + 16), cut)
+    yield
     if S["searching"]:
         yield from _keyboard(d)
     last = _pages(len(found), rows, "c_page")
-    _side(d, S["c_page"], last, _c_side(), str(len(found)) + (", full" if M.full else ""))
+    yield from _side(d, S["c_page"], last, _c_side(), str(len(found)) + (", full" if M.full else ""))
     if not S["searching"]:
         _button(d, "c_add", C_ADD, "+ Contact", off=not M.online or scanner.camera is None)
         _button(d, "c_me", C_ME, "My QR", off=not M.info.get("key"))
     yield
+    now = int(ntp_clock.unix_time())
     for i in range(rows):
         y = C_Y + i * C_ROW
         n = S["c_page"] * rows + i
@@ -1450,22 +1670,26 @@ def _contacts(d, cfg):
             if i == 0:
                 text = "No favourites yet: open a contact, then Favourite" if S["c_type"] == 1 and M.contacts and not S["query"] else "Nothing found" if M.contacts else shown(M.text) if not M.online else "No contacts on the node"
             if _new(("c", i), text):
-                d.clear_rect(16, y, LIST_W + 8, C_ROW)
-                put(d, text, 40, y + 20, disp.FG_DIM)
+                d.rect(20, y, LIST_W - 8, C_ROW, CARD, fill=True)
+                put(d, text, 40, y + 20, disp.FG_DIM, "small", CARD)
                 yield
             continue
         c = found[n]
-        sig = (c["key"], c["name"], c["type"], _route(c["hops"]), _age(c["seen"]), n == S["c_sel"], M.is_fav(c))
-        bg = SELECTED if sig[5] else CARD
+        heard = bool(c["seen"]) and now - c["seen"] < 86400
+        sig = (c["key"], c["name"], c["type"], _route(c["hops"]), _age(c["seen"]), n == S["c_sel"], M.is_fav(c), heard)
+        bg = _tint(SELECTED) if sig[5] else CARD
         if not _new(("c", i), sig):
             continue
-        d.rect(16, y, LIST_W, C_ROW - 6, bg, fill=True)
+        d.rect(20, y, LIST_W - 8, C_ROW, bg, fill=True)
+        if i:
+            d.hline(36, y, LIST_W - 40, gfx.CARD_LINE)
         yield
-        dy = 9 if PORTRAIT else 19                      # upright: two lines
+        dy = 11 if PORTRAIT else (C_ROW - 28) // 2      # upright: two lines
+        d.circle_fill(46, y + dy + 14, 8, disp.UP if heard else disp.FG_FAINT)     # green: heard within a day
         if sig[6]:
-            _star(d, 51, y + dy + 14)
-        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 530), 70 if sig[6] else 40, y + dy, disp.FG, "small", bg)
-        x, dy = (40, 45) if PORTRAIT else (640, dy)
+            _star(d, 80, y + dy + 14)
+        put(d, fit(d, shown(c["name"]) or c["key"][:12], "small", 500), 100 if sig[6] else 68, y + dy, disp.FG, "small", bg)
+        x, dy = (68, 47) if PORTRAIT else (640, dy)
         put(d, P.TYPES.get(c["type"], "?"), x, y + dy, disp.UP if c["type"] == P.CHAT else disp.FG_DIM, "small", bg)
         yield
         put(d, sig[3], x + 150, y + dy, disp.FG_DIM, "small", bg)
@@ -1568,21 +1792,36 @@ def _contact_actions(c):
 def _contact(d, cfg):
     M = app.M
     c = M.contacts.get(S["contact"])
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, W - 190, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
+    yield from _head(d, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", W - 190, P.TYPES.get(c["type"], "?") if c else "")
     yield
-    if c:
-        rows = (("Type", P.TYPES.get(c["type"], "?")), ("Route", _route(c["hops"])),
-                ("Last advert", _age(c["seen"]) + (" ago" if c["seen"] and _age(c["seen"]) != "now" else "")), ("Via", _via(c["key"]) or "-"), ("Public key", c["key"][:32]), ("", c["key"][32:]))
-        for i, (k, v) in enumerate(rows):
-            _line(d, ("kv", i), 40, TOP + 100 + i * 44, CT_X - 40 if PORTRAIT else 1000, k, disp.FG_DIM)
-            _line(d, ("v", i), CT_X, TOP + 100 + i * 44, CT_W, v)
-            yield
-        for i, (_op, label, active, off, color) in enumerate(_contact_actions(c)):
-            _button(d, ("a", i), ACTIONS[i], label, active=active, off=off, color=color)
-            yield
     t = _toast()
-    _line(d, "toast", 40, CT_TOAST, W - 80 if PORTRAIT else 1000, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+    if not c:
+        _line(d, "toast", 40, BODY[1] + 20, W - 80, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
+        return
+    age = _age(c["seen"])
+    for i, (title, value) in enumerate((("Route", _route(c["hops"])), ("Last advert", age + (" ago" if c["seen"] and age != "now" else "")))):
+        x, y, w, _h = CT_BOX[i]
+        yield from _card(d, i, CT_BOX[i], title.upper())
+        _big(d, ("ct", i), x + 20, y + 58, w - 40, value)
+        yield
+    x, y, w, _h = CT_BOX[2]
+    yield from _card(d, 2, CT_BOX[2], "PUBLIC KEY")
+    for i in range(2):
+        _line(d, ("key", i), x + 20, y + 56 + i * 36, w - 40, c["key"][i * 32:i * 32 + 32], bg=CARD)
+    yield
+    x, y, w, h = CT_BOX[3]
+    yield from _card(d, 3, CT_BOX[3], "VIA")
+    lines = wrap(d, _via(c["key"]) or "-", "small", w - 40)
+    n = (h - 48) // 36
+    for i in range(n):
+        _line(d, ("via", i), x + 20, y + 52 + i * 36, w - 40, (" ".join(lines[i:]) if i == n - 1 else lines[i]) if i < len(lines) else "", bg=CARD)
+    yield
+    x, y, w, _h = CT_BOX[4]
+    yield from _card(d, 4, CT_BOX[4])
+    _line(d, "toast", x + 20, y + 10, w - 40, t[0] if t else "ACTIONS", disp.ACCENT if not t else disp.UP if t[1] else disp.AMBER, bg=CARD)
+    for i, (_op, label, active, off, color) in enumerate(_contact_actions(c)):
+        _button(d, ("a", i), ACTIONS[i], label, active=active, off=off, color=color, bg=CARD)
+        yield
 
 
 def _touch_contact(x, y):
@@ -1654,21 +1893,22 @@ def _values(d, cfg):
     M = app.M
     c = M.contacts.get(S["contact"])
     s = M.repeaters.session(S["contact"])
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, R_TITLE, shown(c["name"]) or c["key"][:12] if c else "Contact deleted", disp.ACCENT)
-    _button(d, "v_ask", R_TABS[1][2], "Ask", active=M.online and not s["busy"], off=not M.online or bool(s["busy"]))
+    yield from _head(d, shown(c["name"]) or c["key"][:12] if c else "Contact deleted", W - 162 - 164, "As of " + _when(s["tele_at"], cfg) if s["tele"] is not None else "")
+    _button(d, "v_ask", R_TABS[1][2], "Ask", active=M.online and not s["busy"], off=not M.online or bool(s["busy"]), bg=CARD)
+    yield from _card(d, "values", V_BOX)
     yield
-    rows = [(_channel(n, ch), _value(v)) for n, v, ch in s["tele"] or ()][:V_ROWS - 1]
-    if s["tele"] is not None:
-        rows.append(("As of", _when(s["tele_at"], cfg)))
+    rows = [(_channel(n, ch), _value(v)) for n, v, ch in s["tele"] or ()][:V_ROWS]
+    x, y, w, h = V_BOX
+    cols, dy = (2, 126) if PORTRAIT else (4, 136)
+    cw = (w - 40) // cols
     for i in range(V_ROWS):
-        x, y = (40, TOP + 84 + i * 44) if PORTRAIT else (40 + i // 6 * 620, TOP + 84 + i % 6 * 44)
         k, v = rows[i] if i < len(rows) else ("No values yet" if not rows and i == 0 else "", "")
-        _line(d, ("v_k", i), x, y, 220, k, disp.FG_DIM)
-        _line(d, ("v_v", i), x + 226, y, 384, v)
+        cx, cy = x + 20 + i % cols * cw, y + 18 + i // cols * dy
+        _line(d, ("v_k", i), cx, cy, cw - 16, k, disp.FG_DIM, bg=CARD)
+        _big(d, ("v_v", i), cx, cy + 32, cw - 16, v)
         yield
     text, color = _rep_state(s) if M.online else (shown(M.text), disp.AMBER)
-    _para(d, "v_t", 40, TOP + 640 if PORTRAIT else 490, text, color)
+    yield from _para(d, "v_t", 36, y + h - (80 if PORTRAIT else 44), text, color, CARD)
 
 
 def _touch_values(x, y):
@@ -1698,64 +1938,121 @@ NODE_BUTTONS = (("advert", "Advert near"), ("flood", "Advert all"), ("trace", "T
                 ("reboot", "Restart node"))
 
 
-def _node_boxes():
-    return NODE_BOXES
+def _pair(d, key, x, y, w, label, value):
+    """Label on the left, value on the right"""
+    if _new(key, (label, value)):
+        d.rect(x, y, w, 30, CARD, fill=True)
+        put(d, label, x, y, disp.FG_DIM, "small", CARD)
+        draw_right(d, value, x + w, y, disp.FG, "small", CARD)
+
+
+def _gauge(d, key, x, y, w, h, pct, color):
+    """How full something is, as a bar"""
+    pct = max(0, min(100, pct))
+    if _new(key, (pct, color)):
+        n = max(h, w * pct // 100) if pct else 0
+        d.rect(x, y, n, h, color, fill=True)
+        d.rect(x + n, y, w - n, h, gfx.CARD_LINE, fill=True)
+
+
+def _battery(d, x, y, w, h, pct):
+    """Battery lying on its side; pct None = no battery known"""
+    if not _new("bat_pic", (pct,)):
+        return
+    d.round_rect(x + w - 2, y + h // 2 - 9, x + w + 6, y + h // 2 + 9, 4, disp.FG_FAINT)
+    d.round_rect(x, y, x + w, y + h, 10, disp.FG_FAINT)
+    d.round_rect(x + 3, y + 3, x + w - 3, y + h - 3, 8, CARD)
+    if pct is not None:
+        d.rect(x + 7, y + 7, max(4, (w - 13) * pct // 100), h - 13, disp.UP if pct >= 40 else AMBER if pct >= 15 else RED, fill=True)
+
+
+def _node_log(d, cfg, w, n):
+    """What happened last, the latest first -> n lines (text, colour)"""
+    M, t = app.M, _toast()
+    lines = [(t[0], disp.UP if t[1] else disp.AMBER)] if t else []
+    if M.state in ("lost", "displaced"):
+        lines.append((shown(M.text), disp.AMBER))
+    if M.store.error:
+        lines.append(("Saving: " + shown(M.store.error), disp.ALERT_RED))
+    lines += [(_when(ts, cfg) + "  " + shown(text), disp.FG_DIM) for ts, text in reversed(M.notes[-n:])]
+    out = []
+    for text, col in lines:
+        if len(out) < n:
+            out += [(s, col) for s in wrap(d, text, "small", w)]
+    return (out + [("", disp.FG_DIM)] * n)[:n]
 
 
 def _node(d, cfg):
     M = app.M
-    i = M.info
-    bat = "{:.2f} V, {} %".format(*M.battery) if M.battery and M.battery[1] is not None else "-"
-    left = (("Status", shown(M.text) if M.state != "lost" else "Not reachable"), ("Address", app.node_address(cfg) or "web UI, page Node"),
-            ("Name", shown(i.get("name", "-"))), ("Model", shown(i.get("model", "-"))),
-            ("Firmware", i.get("firmware", "-")), ("Battery", bat), ("WiFi", shown(M.wifi.get("ssid", "-"))))
-    radio = "{:g} MHz, {:g} kHz, SF{}, CR{}".format(i["freq"], i["bw"], i["sf"], i["cr"]) if i.get("freq") else "-"
-    right = (("Radio", radio), ("TX power", "{} of {} dBm".format(i["tx_power"], i["max_tx_power"]) if "tx_power" in i else "-"),
-             ("Region", shown(M.scope) or "none"), ("Contacts", "{} of {}{}".format(len(M.contacts), i.get("max_contacts") or "?", " - full" if M.full else "")),
-             ("Channels", "{} of {}".format(len(M.channels), i.get("max_channels") or "?")),
-             ("Unread", str(M.unread()[0])), ("Saving", shown(M.store.error) or "ok"))
-    col = {"online": disp.UP, "lost": disp.ALERT_RED, "displaced": disp.ALERT_RED}.get(M.state, disp.AMBER)
-    for k in range(7):
-        for side, (label, value) in ((0, left[k]), (1, right[k])):
-            x, y = (40, TOP + 20 + (k + 7 * side) * 40) if PORTRAIT else (40 + 640 * side, TOP + 20 + k * 40)
-            _line(d, ("k", side, k), x, y, 150, label, disp.FG_DIM)
-            _line(d, ("v", side, k), x + 150, y, 490 if PORTRAIT else 420, value, col if (side, k) == (0, 0) else disp.FG)
-            yield
-    t = _toast()
-    lines = [(x[1], _when(x[0], cfg)) for x in M.notes[-2:]]
-    if M.state in ("lost", "displaced"):
-        lines = [(M.text, "")] + lines
-    y0 = TOP + (610 if PORTRAIT else 312)
-    if t and not PORTRAIT:                      # the result of an action takes the place of the second note
-        lines = [lines[0] if lines else ("", ""), ("", "")]
-    for k in range(1 if t and not PORTRAIT else 2):
-        s = lines[k] if k < len(lines) else ("", "")
-        _line(d, ("note", k), 40, y0 + k * 36, W - 80, shown(s[0]), disp.FG_DIM, right=s[1])
-    if PORTRAIT:
-        _line(d, "toast", 40, y0 + 88, W - 80, t[0] if t else "", disp.UP if t and t[1] else disp.AMBER)
-    elif t:
-        _line(d, ("note", 1), 40, y0 + 36, W - 80, t[0], disp.UP if t[1] else disp.AMBER)
-    _button(d, "rad", NODE_RAD, "Radio", off=not M.online)
-    _button(d, "con", NODE_CON, "Connection")
-    _button(d, "set", NODE_SET, "Settings", active=M.online, off=not M.online)
+    i, T = M.info, N_TILE
+    name, label, col, bat, _lines = _node_facts()
+    x, y, w, h = T["node"]
+    yield from _card(d, "node", T["node"], shown(name))
+    _big(d, "state", x + 20, y + 40, w - 40, label, col)
+    _line(d, "model", x + 20, y + h - 70, w - 40, shown(i.get("model", "")), disp.FG_DIM, bg=CARD, right=i.get("firmware", ""))
+    _line(d, "addr", x + 20, y + h - 38, w - 40, app.node_address(cfg) or "web UI, page Node", disp.FG_DIM, bg=CARD)
     yield
-    for k, box in enumerate(_node_boxes()):
+    x, y, w, h = T["battery"]
+    pct = max(0, min(100, bat[1])) if bat else None
+    yield from _card(d, "bat", T["battery"], "BATTERY")
+    _big(d, "pct", x + 20, y + 40, w - 140, "-" if pct is None else "{} %".format(pct))
+    _battery(d, x + w - 112, y + 46, 84, 42, pct)
+    up = M.stats.get("uptime")
+    _line(d, "volt", x + 20, y + h - 70, w - 40, "{:.2f} V".format(bat[0]) if bat else "", disp.FG_DIM, bg=CARD)
+    _line(d, "up", x + 20, y + h - 38, w - 40, "Running for " + repeater.duration(up) if up else "", disp.FG_DIM, bg=CARD)
+    yield
+    x, y, w, h = T["radio"]
+    yield from _card(d, "radio", T["radio"], "RADIO")
+    _button(d, "rad", NODE_RAD, "Details", off=not M.online, bg=CARD)
+    known = bool(i.get("freq"))
+    cols = (("MHz", "{:g}".format(i["freq"]) if known else "-", 0, 205), ("kHz", "{:g}".format(i["bw"]) if known else "-", 212, 125),
+            ("SF / CR", "{} / {}".format(i["sf"], i["cr"]) if known else "-", 344, 130), ("dBm", str(i.get("tx_power", "-")), 482, 95))
+    for k, (unit, value, dx, cw) in enumerate(cols):
+        _line(d, ("r_u", k), x + 20 + dx, y + 42, cw, unit, disp.FG_DIM, bg=CARD)
+        _big(d, ("r_v", k), x + 20 + dx, y + 72, cw, value)
+        yield
+    _line(d, "region", x + 20, y + h - 38, w - 40, "Region " + (shown(M.scope) or "none"), disp.FG_DIM, bg=CARD,
+          right="WiFi " + shown(M.wifi["ssid"]) if M.wifi.get("ssid") else "")
+    yield
+    yield from _chart(d, "noise", T["noise"], "Noise floor", "dBm", 0)
+    x, y, w, h = T["packets"]
+    yield from _card(d, "packets", T["packets"], "PACKETS")
+    s = M.stats
+    for k, (a, b) in enumerate((("Sent", s.get("sent")), ("Received", s.get("recv")), ("Errors", s.get("rx_errors")))):
+        _pair(d, ("p", k), x + 20, y + 50 + k * 36, w - 40, a, "-" if b is None else str(b))
+    yield
+    x, y, w, h = T["memory"]
+    yield from _card(d, "memory", T["memory"], "MEMORY")
+    for k, (a, n, most) in enumerate((("Contacts", len(M.contacts), i.get("max_contacts")), ("Channels", len(M.channels), i.get("max_channels")))):
+        _pair(d, ("mem", k), x + 20, y + 48 + k * 56, w - 40, a, "{} of {}".format(n, most or "?"))
+        _gauge(d, ("mem_g", k), x + 20, y + 82 + k * 56, w - 40, 8, n * 100 // most if most else 0, disp.AMBER if not k and M.full else disp.UP)
+    yield
+    yield from _card(d, "actions", T["actions"], "ACTIONS")
+    for k, box in enumerate(NODE_BOXES):
         op, label = NODE_BUTTONS[k]
         if op == "reboot" and _asks("reboot"):
             label = "Really restart?"
-        _button(d, ("b", k), box, label, off=not M.online and op != "reconnect", color=disp.ALERT_RED if op == "reboot" and M.online else None)
+        _button(d, ("b", k), box, label, off=not M.online and op != "reconnect", color=disp.ALERT_RED if op == "reboot" and M.online else None, bg=CARD)
         yield
+    x, y, w, h = T["log"]
+    yield from _card(d, "log", T["log"], "LOG")
+    for k, (text, col) in enumerate(_node_log(d, cfg, w - 40, (h - 48) // 30)):
+        _line(d, ("note", k), x + 20, y + 46 + k * 30, w - 40, text, col, bg=CARD)
+        yield
+    yield from _card(d, "setup", T["setup"], "SETUP")
+    _button(d, "set", NODE_SET, "Settings", active=M.online, off=not M.online, bg=CARD)
+    _button(d, "con", NODE_CON, "Connection", bg=CARD)
 
 
 def _touch_node(x, y):
     M = app.M
     if gfx.hit(NODE_CON, x, y, 4):
         return _open_connection()
-    if gfx.hit(NODE_RAD, x, y, 4):
+    if gfx.hit(N_TILE["radio"], x, y, 0) or gfx.hit(N_TILE["noise"], x, y, 0):
         return _open_radio() if M.online else False
     if gfx.hit(NODE_SET, x, y, 4):
         return _open_settings() if M.online else False
-    for k, box in enumerate(_node_boxes()):
+    for k, box in enumerate(NODE_BOXES):
         if gfx.hit(box, x, y, 4):
             op = NODE_BUTTONS[k][0]
             if op == "reconnect":
@@ -1797,10 +2094,9 @@ def _read_radio():
 
 def _radio(d, cfg):
     M, tab = app.M, S["rad"]["tab"]
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, R_TITLE, "Radio", disp.ACCENT)
+    yield from _head(d, "Radio", R_TITLE)
     for (t, label), (_t, _l, box) in zip(RAD_TABS, R_TABS):
-        _button(d, ("n_tab", t), box, label, active=t == tab)
+        _button(d, ("n_tab", t), box, label, active=t == tab, bg=CARD)
     yield
     if tab == "near":
         yield from _near(d, cfg)
@@ -1808,38 +2104,38 @@ def _radio(d, cfg):
     rows = repeater.own_rows(M.stats) + [(_channel(n, ch), _value(v)) for n, v, ch in M.stats.get("tele") or ()]
     if not rows:
         rows = [("Not supported by this firmware" if M.online else shown(M.text), "")]
+    yield from _card(d, "stats", STATS)
     for i in range(S_ROWS):
-        x, y = (40, TOP + 80 + i * 36) if PORTRAIT else (40 + i // 6 * 620, TOP + 76 + i % 6 * 40)
+        x, y = (36, STATS[1] + 12 + i * 36) if PORTRAIT else (36 + i // 6 * 624, STATS[1] + 12 + i % 6 * 36)
         k, v = rows[i] if i < len(rows) else ("", "")
-        _line(d, ("n_k", i), x, y, 226 if v else 580, k, disp.FG_DIM)
+        _line(d, ("n_k", i), x, y, 226 if v else 580, k, disp.FG_DIM, bg=CARD)
         if v or DRAWN.get(("n_v", i)):
-            _line(d, ("n_v", i), x + 232, y, 370, v)
+            _line(d, ("n_v", i), x + 232, y, 360, v, bg=CARD)
         yield
     for i, (name, unit) in enumerate((("Noise floor", "dBm"), ("Channel in use", "%"))):
         yield from _chart(d, ("chart", i), CHARTS[i], name, unit, i)
 
 
 def _chart(d, key, box, name, unit, part):
-    """History of the last 12 hours"""
+    """History of the last 12 hours, on a tile of its own"""
     M = app.M
     x, y, w, h = box
-    if not _new(key, (box, len(M.trend), M._slot)):
+    yield from _card(d, key, box, name.upper() + ", " + unit, "12 h")
+    if not _new(key, (len(M.trend), M._slot)):
         return
-    d.rect(x, y, w, h, CARD, fill=True)
-    put(d, name + ", " + unit, x + 16, y + 8, disp.FG_DIM, "small", CARD)
-    draw_right(d, "12 h", x + w - 16, y + 8, disp.FG_DIM, "small", CARD)
     yield
+    x0, y0, cw, ch = x + 84, y + 60, w - 104, h - 86
+    d.rect(x + 8, y + 44, w - 16, h - 60, CARD, fill=True)
     vals = [t and t[part] for t in M.trend]
     known = [v for v in vals if v is not None]
     if len(known) < 2:
-        put(d, "Collecting values ...", x + 16, y + h // 2, disp.FG_DIM, "small", CARD)
+        put(d, "Collecting values ...", x + 20, y + h // 2, disp.FG_DIM, "small", CARD)
         return
     lo, hi = (0, max(1, max(known))) if part else (min(known), max(known))
     if hi - lo < 4 and not part:
         lo, hi = lo - 2, hi + 2
-    x0, y0, cw, ch = x + 84, y + 48, w - 104, h - 72
     for v, yy in ((hi, y0), (lo, y0 + ch)):
-        d.hline(x0, yy, cw, disp.FG_FAINT)
+        d.hline(x0, yy, cw, gfx.CARD_LINE)
         draw_right(d, "{:g}".format(v), x0 - 10, yy - 14, disp.FG_DIM, "small", CARD)
     yield
     n, last = len(vals), None
@@ -1863,20 +2159,25 @@ def _near(d, cfg):
     t = _toast()
     text = "Searching ... repeaters, rooms and sensors in direct reach" if busy else t[0] if t and not t[1] else \
         "{} in direct reach, {}".format(len(found), _when(n["at"], cfg)) if n["at"] else "Who hears this node directly?"
-    x, y, w = (24, TOP + 84, W - 48) if PORTRAIT else (24, CON_FIND[1] + 14, CON_FIND[0] - 40)
+    x, y, w = (24, BODY[1] + 12, W - 48) if PORTRAIT else (24, CON_FIND[1] + 12, CON_FIND[0] - 40)
+    yield
     _line(d, "n_note", x, y, w, text, disp.FG_DIM)
+    yield
+    yield from _rows_card(d, "near", CON_Y, NEAR_ROWS)
     yield
     for i in range(NEAR_ROWS):
         p = found[i] if i < len(found) else None
         if not _new(("n_row", i), p):
             continue
         y = CON_Y + i * SET_ROW
-        d.rect(16, y, W - 32, SET_ROW - 6, CARD if p else disp.BLACK, fill=True)
+        _row_bg(d, y, p and i)
+        yield
         if p:
             right = "{} dBm,  SNR {:g} here, {:g} there".format(p[4], p[3], p[5])
             rw = width(d, right) + 60
-            put(d, fit(d, shown(p[1]), "small", W - 72 - rw), 40, y + 18, disp.FG, "small", CARD)
-            draw_right(d, right, W - 40, y + 18, disp.FG_DIM, "small", CARD)
+            put(d, fit(d, shown(p[1]), "small", W - 72 - rw), 40, y + 19, disp.FG, "small", CARD)
+            yield
+            draw_right(d, right, W - 40, y + 19, disp.FG_DIM, "small", CARD)
         yield
 
 
@@ -1960,28 +2261,35 @@ def _con_search():
 def _con_note(d, x, y, w):
     s = S["con"]
     text, ok = ("Searching ...", None) if s["busy"] else s["note"] or (shown(app.M.text), app.M.online or None)
-    _line(d, "c_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER)
+    _line(d, "c_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER, bg=CARD)
 
 
 def _connection(d):
     s, n = S["con"], app._node(app.CFG)
-    _button(d, "back", BACK, "Back")
     if s["pick"]:
         p = s["pick"]
-        _line(d, "title", 160, TOP + 20, W - 190, shown(p["name"]), disp.ACCENT)
+        yield from _head(d, shown(p["name"]), W - 190)
+        yield from _card(d, "form", FORM)
         yield
-        _field(d, "c_f", N_FIELD, s["text"], "PIN, 6 digits")
-        _button(d, "c_ok", N_CREATE, "Connect", active=True)
+        _field(d, "c_f", N_FIELD, s["text"], "PIN, 6 digits", on=CARD)
+        _button(d, "c_ok", N_CREATE, "Connect", active=True, bg=CARD)
         yield
-        _para(d, "c_h", 24, TOP + 146, "Empty: the stored PIN." if p["addr"] == n["bt_addr"] and n["bt_pin"] else "It is on the display of the node, or set in its settings.", disp.FG_DIM)
-        _con_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
+        yield from _para(d, "c_h", 36, FORM[1] + 86, "Empty: the stored PIN." if p["addr"] == n["bt_addr"] and n["bt_pin"] else "It is on the display of the node, or set in its settings.", disp.FG_DIM, CARD)
+        _con_note(d, 36, FORM[1] + (170 if PORTRAIT else 130), W - 72)
         yield
         yield from _keyboard(d)
         return
-    _con_note(d, 160, TOP + 20, W - 176)
+    yield from _card(d, "head", HEAD)
+    _button(d, "back", BACK, "Back", bg=CARD)
+    yield
+    _con_note(d, 152, TOP + 23, W - 190)
+    yield
     for (via, label), box in zip(CON_NAMES, CON_KINDS):
         _button(d, ("c_k", via), box, label, active=n["via"] == via)
+        yield
     _button(d, "c_find", CON_FIND, "Search Bluetooth", off=s["busy"])
+    yield
+    yield from _rows_card(d, "con", CON_Y, NEAR_ROWS)
     yield
     nodes = _con_nodes()
     for i in range(CON_ROWS):
@@ -1990,10 +2298,10 @@ def _connection(d):
         if not _new(("c_row", i), p and (p["addr"], p["name"], right)):
             continue
         y = CON_Y + i * SET_ROW
-        d.rect(16, y, W - 32, SET_ROW - 6, CARD if p else disp.BLACK, fill=True)
+        _row_bg(d, y, p and i)
         if p:
-            put(d, fit(d, shown(p["name"]), "small", W - 260), 40, y + 18, disp.FG, "small", CARD)
-            draw_right(d, right, W - 40, y + 18, disp.FG_DIM, "small", CARD)
+            put(d, fit(d, shown(p["name"]), "small", W - 260), 40, y + 19, disp.FG, "small", CARD)
+            draw_right(d, right, W - 40, y + 19, disp.FG_DIM, "small", CARD)
         yield
 
 
@@ -2113,15 +2421,20 @@ def _set_note(d, x, y, w):
     """What is going on -> drawn as one line"""
     s, M = S["set"], app.M
     text, ok = ("Please wait ...", None) if s["busy"] else (shown(M.text), False) if not M.online else s["note"] or ("", None)
-    _line(d, "s_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER)
+    _line(d, "s_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER, bg=CARD)
 
 
 def _settings(d):
     s = S["set"]
-    _button(d, "back", BACK, "Back")
-    _set_note(d, 160, TOP + 20, W - 176 if PORTRAIT else SET_TABS[0][0] - 176)
+    yield from _card(d, "head", HEAD_2)
+    _button(d, "back", BACK, "Back", bg=CARD)
+    yield
+    _set_note(d, 152, TOP + 23, W - 190 if PORTRAIT else SET_TABS[0][0] - 164)
+    yield
     for i, box in enumerate(SET_TABS):
-        _button(d, ("s_tab", i), box, N.GROUPS[i], active=s["tab"] == i)
+        _button(d, ("s_tab", i), box, N.GROUPS[i], active=s["tab"] == i, bg=CARD)
+        yield
+    yield from _rows_card(d, "set", SET_Y, 7)
     yield
     rows = [t for t in N.table(app.M) if t[1] == s["tab"]]
     for i in range(7):
@@ -2130,11 +2443,11 @@ def _settings(d):
         if not _new(("s_row", i), t and (t[0], text)):
             continue
         y = SET_Y + i * SET_ROW
-        d.rect(16, y, W - 32, SET_ROW - 6, CARD if t else disp.BLACK, fill=True)
+        _row_bg(d, y, t and i)
         if t:
-            put(d, t[2], 40, y + 18, disp.FG_DIM, "small", CARD)
+            put(d, t[2], 40, y + 19, disp.FG_DIM, "small", CARD)
             yield
-            draw_right(d, fit(d, text, "small", W // 2 - 60) if text else "****" if t[0] == "pin" else ">" if t[3] == "action" else "-", W - 40, y + 18, disp.FG, "small", CARD)
+            draw_right(d, fit(d, text, "small", W // 2 - 60) if text else "****" if t[0] == "pin" else ">" if t[3] == "action" else "-", W - 40, y + 19, disp.FG, "small", CARD)
         yield
 
 
@@ -2161,11 +2474,11 @@ def _touch_settings(x, y):
 
 def _set_options(key):
     """-> [(value, name, box)]"""
-    out, w = [], (W - 32 + 10) // SET_COLS
+    out, w = [], (W - 60 + 10) // SET_COLS
     many = len(N.options(key)) > 12
     for i, (v, text) in enumerate(N.options(key)):
         h = 66 if many else 80
-        out.append((v, text, (16 + i % SET_COLS * w, SET_Y + (96 if PORTRAIT else 56) + i // SET_COLS * h, w - 10, h - 10)))
+        out.append((v, text, (30 + i % SET_COLS * w, BODY[1] + (96 if PORTRAIT else 58) + i // SET_COLS * h, w - 10, h - 10)))
     return out
 
 
@@ -2173,24 +2486,27 @@ def _setting(d):
     s = S["set"]
     key, _g, name, kind, hint, now = _open()
     ready = app.M.online and not s["busy"]
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, W - 190, name, disp.ACCENT)
-    yield
+    yield from _head(d, name, W - 190)
     if kind in N.TYPED:
-        _field(d, "s_f", N_FIELD, s["text"], "Empty")
-        _button(d, "s_ok", N_CREATE, "Really?" if _asks("set") else "Save", active=ready, off=not ready)
+        yield from _card(d, "form", FORM)
         yield
-        _para(d, "s_h", 24, TOP + 146, hint, disp.FG_DIM)
-        _set_note(d, 24, TOP + (230 if PORTRAIT else 190), W - 48)
+        _field(d, "s_f", N_FIELD, s["text"], "Empty", on=CARD)
+        yield
+        _button(d, "s_ok", N_CREATE, "Really?" if _asks("set") else "Save", active=ready, off=not ready, bg=CARD)
+        yield
+        yield from _para(d, "s_h", 36, FORM[1] + 86, hint, disp.FG_DIM, CARD)
+        _set_note(d, 36, FORM[1] + (170 if PORTRAIT else 130), W - 72)
         yield
         yield from _keyboard(d)
         return
-    _para(d, "s_h", 24, SET_Y + 6, hint, disp.FG_DIM)
-    for v, text, box in _set_options(key):
-        _button(d, ("s_o", v), box, "Really change?" if _asks(("set", v)) else text, active=v == now and kind != "action", off=not ready)
-        yield
     y = max([b[1] + b[3] for _v, _t, b in _set_options(key)]) + 12
-    _set_note(d, 24, y, W - 48)
+    yield from _card(d, "options", (16, BODY[1], W - 32, y + 44 - BODY[1]))
+    yield
+    yield from _para(d, "s_h", 36, BODY[1] + 16, hint, disp.FG_DIM, CARD)
+    for v, text, box in _set_options(key):
+        _button(d, ("s_o", v), box, "Really change?" if _asks(("set", v)) else text, active=v == now and kind != "action", off=not ready, bg=CARD)
+        yield
+    _set_note(d, 36, y, W - 72)
 
 
 def _set_save(v):
@@ -2317,53 +2633,62 @@ def _rep_state(s):
 def _repeater(d, cfg):
     M, r = app.M, S["rep"]
     c = M.contacts.get(S["contact"])
-    _button(d, "back", BACK, "Back")
-    _line(d, "title", 160, TOP + 20, R_TITLE, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", disp.ACCENT)
+    s = M.repeaters.session(c["key"]) if c else None
+    yield from _head(d, (shown(c["name"]) or c["key"][:12]) if c else "Contact deleted", R_TITLE if s and s["role"] else W - 190)
     yield
     if c is None:
         return
-    s = M.repeaters.session(c["key"])
     busy = bool(s["busy"]) or not M.online
     text, color = _rep_state(s) if M.online else (shown(M.text), disp.AMBER)
     if not s["role"]:
         n = r["text"]
-        _field(d, "r_pw", N_FIELD, "*" * (len(n) - 1) + n[-1:], "Password")
-        _button(d, "r_ok", N_CREATE, "Log in", active=not busy, off=busy)
+        yield from _card(d, "form", FORM)
+        _field(d, "r_pw", N_FIELD, "*" * (len(n) - 1) + n[-1:], "Password", on=CARD)
+        yield
+        _button(d, "r_ok", N_CREATE, "Log in", active=not busy, off=busy, bg=CARD)
         yield
         for i, t in enumerate(("Password of the room, or of its administrator. It is not stored." if c["type"] == P.ROOM else
                                "Password of the administrator, or of a guest who may only see the status. It is not stored.",
                                "Logged in here before? Then leave it empty, this node is remembered there.")):
-            _para(d, ("r_h", i), 24, TOP + 146 + i * (84 if PORTRAIT else 36), t, disp.FG_DIM)
-        _para(d, "r_t", 24, TOP + (324 if PORTRAIT else 240), text, color)
+            yield from _para(d, ("r_h", i), 36, FORM[1] + 82 + i * (84 if PORTRAIT else 36), t, disp.FG_DIM, CARD)
+        yield from _para(d, "r_t", 36, FORM[1] + (260 if PORTRAIT else 178), text, color, CARD)
         yield
         yield from _keyboard(d)
         return
     admin = s["role"] == "admin"
     for tab, label, box in R_TABS:
-        _button(d, ("r_tab", tab), box, label, active=r["tab"] == tab, off=tab == "console" and not admin)
+        _button(d, ("r_tab", tab), box, label, active=r["tab"] == tab, off=tab == "console" and not admin, bg=CARD)
+        yield
     yield
     if r["tab"] == "status":
         rows = M.repeaters.rows(c["key"])
+        x0, y0, _w, _h = R_BOX
+        yield from _card(d, "status", R_BOX, "STATUS", "As of " + _when(s["at"], cfg) if rows else "")
         for i in range(12):
-            x, y = (40, TOP + 84 + i * 44) if PORTRAIT else (40 + i // 6 * 620, TOP + 84 + i % 6 * 44)
-            k, v = rows[i] if i < len(rows) else ("As of", _when(s["at"], cfg)) if rows else ("No status yet" if i == 0 else "", "")
-            _line(d, ("r_k", i), x, y, 220, k, disp.FG_DIM)
-            _line(d, ("r_v", i), x + 226, y, 384, v)
+            x, y = (x0 + 20, y0 + 56 + i * 44) if PORTRAIT else (x0 + 20 + i // 6 * 596, y0 + 52 + i % 6 * 40)
+            k, v = rows[i] if i < len(rows) else ("No status yet" if not rows and i == 0 else "", "")
+            _line(d, ("r_k", i), x, y, 220, k, disp.FG_DIM, bg=CARD)
+            _line(d, ("r_v", i), x + 226, y, 422 if PORTRAIT else 360 + i // 6 * 26, v, bg=CARD)
             yield
-        _para(d, "r_t", 40, TOP + 640 if PORTRAIT else 490, text, color)
-        for i, box in enumerate(_node_boxes()):
+        x, y, w, _h = R_ACT
+        yield from _card(d, "act", R_ACT)
+        _line(d, "r_t", x + 20, y + 10, w - 40, text or "ACTIONS", color if text else disp.ACCENT, bg=CARD)
+        for i, box in enumerate(R_BOXES):
             op, label = _rep_button(i, c)
             if op == "reboot" and _asks("rep reboot"):
                 label = "Really restart?"
             _button(d, ("r_b", i), box, label, off=op not in R_FREE and (busy or not admin and op != "status"),
-                    color=disp.ALERT_RED if op == "reboot" and admin and not busy else None)
+                    color=disp.ALERT_RED if op == "reboot" and admin and not busy else None, bg=CARD)
             yield
         return
-    y = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 6
-    n = (y - 40 - AREA_Y) // R_LINE
-    top = KB_Y - BTN_H - 46
-    yield from _foot(d, r["typing"], AREA_Y + 4 + (top - AREA_Y) // R_LINE * R_LINE,
-                     lambda k: k[1] < (top - AREA_Y) // R_LINE if k[0] == "r_l" else k in ("back", "title") or k[0] == "r_tab")
+    y = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 12
+    y0 = BODY[1] + 10
+    n = (y - 60 - y0) // R_LINE
+    keep = (KB_Y - BTN_H - 72 - y0) // R_LINE - 2       # lines that stay when the keyboard comes
+    cut = y0 + keep * R_LINE
+    yield from _foot(d, r["typing"], cut,
+                     lambda k: k[0] == "r_tab" or k[0] == "r_l" and k[1] < keep or k in (("card", "head"), ("card", "log")) if isinstance(k, tuple) else k in ("back", "title"))
+    yield from _card_cut(d, "log", (16, BODY[1], W - 32, y - 12 - BODY[1]), cut)
     _field(d, "r_cmd", (16, y, SIDE_X - 28, BTN_H), r["text"], "Command", r["typing"] or bool(usb_keyboard.STATE["device"]))
     ready = bool(r["text"].strip()) and not busy
     _button(d, "r_send", (SIDE_X, y, SIDE_W, BTN_H), "Send", active=ready, off=not ready)
@@ -2374,7 +2699,7 @@ def _repeater(d, cfg):
     for _ts, kind, t in reversed(s["log"]):                     # only as many as fit
         part = []
         for t in t.split("\n"):
-            part += wrap(d, shown(t), "small", W - 90)
+            part += wrap(d, shown(t), "small", W - 110)
         out = [((kind + " " if kind != "<" and not i else "   ") + p, kind) for i, p in enumerate(part)] + out
         if len(out) >= n:
             break
@@ -2382,9 +2707,9 @@ def _repeater(d, cfg):
     out = out[-n:] or [("Type a command, for example  ver  or  get radio", "!")]
     for i in range(n):
         t, kind = out[i] if i < len(out) else ("", "<")
-        _line(d, ("r_l", i), 24, AREA_Y + 4 + i * R_LINE, W - 48, t, {">": disp.ACCENT, "!": disp.FG_DIM}.get(kind, disp.FG))
+        _line(d, ("r_l", i), 36, y0 + i * R_LINE, W - 72, t, {">": disp.ACCENT, "!": disp.FG_DIM}.get(kind, disp.FG), bg=CARD)
         yield
-    _line(d, "r_t", 24, y - 32, W - 48, text, color)
+    _line(d, "r_t", 36, y - 50, W - 72, text, color, bg=CARD)
 
 
 R_FREE = ("logout", "chat", "values")           # buttons that are always available
@@ -2458,7 +2783,7 @@ def _touch_repeater(x, y):
             r["tab"] = tab
             return "full"
     if r["tab"] == "console":
-        fy = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 6
+        fy = (KB_Y if r["typing"] else NAV_Y) - BTN_H - 12
         if gfx.hit((SIDE_X, fy, SIDE_W, BTN_H), x, y, 6):
             _rep_send()
             return True
@@ -2467,7 +2792,7 @@ def _touch_repeater(x, y):
             KB.reset("Send", shift=False)
             return True
         return False
-    for i, box in enumerate(_node_boxes()):
+    for i, box in enumerate(R_BOXES):
         if not gfx.hit(box, x, y, 4):
             continue
         op = _rep_button(i, M.contacts[key])[0]
@@ -2632,12 +2957,13 @@ def _map(d):
         yield from _markers(d, pts)
         DRAWN["marks"] = marks
     yield
+    yield from _card(d, "info", (12, TOP + M_H + 6, W - 24, 74) if PORTRAIT else (12, TOP + M_H + 6, M_W - 16, 38))
     source = tiles.SOURCE.format(ntp_clock.local_time({})[0][0])
     if PORTRAIT:
-        _line(d, "m_info", 16, TOP + M_H + 6, W - 32, _map_info())
-        _line(d, "m_source", 16, TOP + M_H + 40, W - 32, "" if VIEW["sel"] else _own_place(), right=source)
+        _line(d, "m_info", 28, TOP + M_H + 12, W - 56, _map_info(), bg=CARD)
+        _line(d, "m_source", 28, TOP + M_H + 46, W - 56, "" if VIEW["sel"] else _own_place(), bg=CARD, right=source)
     else:
-        _line(d, "m_info", 16, NAV_Y - 36, M_W - 16, _map_info(), right=source)
+        _line(d, "m_info", 28, TOP + M_H + 10, M_W - 48, _map_info(), bg=CARD, right=source)
 
 
 def _clip(x0, y0, x1, y1):

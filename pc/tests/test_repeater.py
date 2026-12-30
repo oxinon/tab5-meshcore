@@ -83,7 +83,7 @@ def test_pages(loaded):                                                         
     A.S["rep"].update(text="", typing=False)
     tx = render("contacts", cfg, False)
     assert "4.10 V" in tx and "Get status" in tx and "-110 dBm" in tx
-    b = A._node_boxes()
+    b = A.R_BOXES
     assert tap("contacts", cfg, b[4]) and not app.JOBS and "Really restart?" in render("contacts", cfg, False)
     assert tap("contacts", cfg, b[4]) and len(app.JOBS) == 1
     app.JOBS.pop().close()

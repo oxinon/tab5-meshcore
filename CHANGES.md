@@ -1,5 +1,19 @@
 # Changes
 
+## 0.17.0 (2026-12-30)
+
+- New design of the display pages, like the dashboards of Tab5 Home: everything lies on round tiles in a grid, with golden titles and large
+  values. Landscape and upright. The clock page stays as it was.
+- Chats: channels and direct messages each have a tile of their own, 12 chats at a glance instead of 7. On a USB keyboard, left and right change the tile.
+- Node: tiles for state, battery, radio, packets, memory and log, with the history of the noise floor. The buttons are sorted into "Actions"
+  and "Setup". A tap on the radio or the noise floor opens the statistics.
+- Conversation: the messages use the whole width, all buttons are in one bar at the top.
+- Contacts: a green dot for everybody heard within a day. A contact shows its route and last advert in large letters, measured values as well.
+- Settings, connection, radio, repeaters, WiFi, QR codes and System use the same tiles, bars and buttons.
+- Light colour scheme: own messages and the selected row can be read.
+- Large tiles are drawn in strips and long pages in smaller steps, so that touches and the network do not wait. `pc/tests/test_steps.py` estimates the
+  duration of every step on the device (costs measured on a Tab5).
+
 ## 0.16.0 (2026-12-29)
 
 - GPS receiver of the node: while it is switched on, the own position is read every 15 seconds and moves on the map. Before, it was only read when connecting.

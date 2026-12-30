@@ -34,7 +34,7 @@ def close():
 
 
 def rows():
-    return (A.NAV_Y - A.CON_Y) // A.SET_ROW
+    return A.NEAR_ROWS
 
 
 def _search():
@@ -91,7 +91,7 @@ def _state():
 
 def _note(d, x, y, w):
     text, ok = {"scan": ("Searching ...", None), "join": ("Connecting, this can take 20 seconds ...", None)}.get(S["busy"]) or S["note"] or _state()
-    A._line(d, "w_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER)
+    A._line(d, "w_note", x, y, w, text, disp.UP if ok else disp.FG_DIM if ok is None else disp.AMBER, bg=gfx.CARD)
 
 
 def draw(d, full):
@@ -106,16 +106,21 @@ def draw(d, full):
             d.clear_rect(0, A.TOP + i * h, A.W, h)
             yield
     A.DRAWN["w_view"] = view
-    A._button(d, "back", A.BACK, "Back")
+    yield from A._card(d, "head", A.HEAD)
+    A._button(d, "back", A.BACK, "Back", bg=gfx.CARD)
     if S["pick"]:
         yield from _password(d)
         return
-    _note(d, 160, A.TOP + 20, A.W - 176)
+    yield
+    _note(d, 152, A.TOP + 23, A.W - 190)
+    yield
     n, last = rows(), max(0, (len(S["nets"] or ()) - 1) // rows())
     S["page"] = max(0, min(S["page"], last))
     A._button(d, "w_up", A.CON_KINDS[0], "Up", off=S["page"] == 0)
     A._button(d, "w_down", A.CON_KINDS[1], "Down", off=S["page"] >= last)
+    yield
     A._button(d, "w_find", A.CON_FIND, "Search networks", off=bool(S["busy"]))
+    yield from A._rows_card(d, "w", A.CON_Y, n)
     yield
     net = live_state.STATE.get("net") or {}
     here = net.get("ssid") if net.get("mode") == "sta" and net.get("sta_ok") else None
@@ -126,29 +131,33 @@ def draw(d, full):
         if not A._new(("w_row", i), sig):
             continue
         y = A.CON_Y + i * A.SET_ROW
-        d.rect(16, y, A.W - 32, A.SET_ROW - 6, gfx.CARD if p else disp.BLACK, fill=True)
+        A._row_bg(d, y, p and i)
         if p:
             word = "connected" if sig[3] else "saved" if sig[4] else "open" if p[2] else ""
-            put(d, fit(d, shown(p[0]), "small", A.W - 360), 40, y + 18, disp.UP if sig[3] else disp.FG, "small", gfx.CARD)
-            draw_right(d, word + ("   " if word else "") + "{} dBm".format(p[1]), A.W - 40, y + 18, disp.FG_DIM, "small", gfx.CARD)
+            put(d, fit(d, shown(p[0]), "small", A.W - 360), 40, y + 19, disp.UP if sig[3] else disp.FG, "small", gfx.CARD)
+            draw_right(d, word + ("   " if word else "") + "{} dBm".format(p[1]), A.W - 40, y + 19, disp.FG_DIM, "small", gfx.CARD)
         yield
 
 
 def _password(d):
     name, _dbm, free = S["pick"]
-    A._line(d, "title", 160, A.TOP + 20, A.W - 190, shown(name), disp.ACCENT)
+    A._line(d, "title", 152, A.TOP + 23, A.W - 190, shown(name), disp.ACCENT, bg=gfx.CARD)
+    yield from A._card(d, "form", A.FORM)
     yield
     text = S["text"]
-    A._field(d, "w_f", A.N_FIELD, text if S["show"] else "*" * (len(text) - 1) + text[-1:], "Open network, no password" if free else "Password")
-    A._button(d, "w_ok", A.N_CREATE, "Connect", active=not S["busy"], off=bool(S["busy"]))
-    A._button(d, "w_show", A.N_KINDS[0], "Hide password" if S["show"] else "Show password", off=free)
+    A._field(d, "w_f", A.N_FIELD, text if S["show"] else "*" * (len(text) - 1) + text[-1:], "Open network, no password" if free else "Password", on=gfx.CARD)
+    yield
+    A._button(d, "w_ok", A.N_CREATE, "Connect", active=not S["busy"], off=bool(S["busy"]), bg=gfx.CARD)
+    A._button(d, "w_show", A.N_KINDS[0], "Hide password" if S["show"] else "Show password", off=free, bg=gfx.CARD)
     yield
     hint = "Anybody can read along in an open network." if free else "Empty: the saved password." if _known(name) else "It is saved on the Tab5 when the connection stands."
-    A._para(d, "w_h", 24, A.TOP + 212, hint, disp.FG_DIM)
+    y = A.N_KINDS[0][1] + 70
+    yield from A._para(d, "w_h", 36, y, hint, disp.FG_DIM, gfx.CARD)
+    y += 84 if A.PORTRAIT else 40
     if S["busy"] or S["note"]:
-        _note(d, 24, A.TOP + (300 if A.PORTRAIT else 256), A.W - 48)
+        _note(d, 36, y, A.W - 72)
     else:
-        A._line(d, "w_note", 24, A.TOP + (300 if A.PORTRAIT else 256), A.W - 48, "")
+        A._line(d, "w_note", 36, y, A.W - 72, "", bg=gfx.CARD)
     yield
     yield from A._keyboard(d)
 

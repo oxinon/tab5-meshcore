@@ -165,7 +165,7 @@ def test_contact_pages(loaded):  # noqa: F811
     assert tap("contacts", cfg, A._filters()[1]) is True and [c["key"] for c in A._found()] == [TURM]
     assert screens.touch("contacts", 300, A.C_Y + 20, cfg) == "full" and A.S["contact"] == TURM
     tx = render("contacts", cfg)
-    assert "Manage" in tx and "Message" not in tx and "Via" in tx
+    assert "Manage" in tx and "Message" not in tx and "VIA" in tx
     assert tap("contacts", cfg, box("Favourite")) is True and len(app.JOBS) == 1
     app.JOBS.pop().close()
     assert tap("contacts", cfg, box("Values")) == "full" and A.S["tele"] and len(app.JOBS) == 1       # asks by itself

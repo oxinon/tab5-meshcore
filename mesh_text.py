@@ -159,6 +159,7 @@ def fit(d, s, size, max_w):
 
 def tail(d, s, size, max_w):
     """The end of a text that fits into max_w pixels (input line)."""
+    s = s[-(max_w // 4):]                       # no letter is narrower on average; measuring long texts takes time
     if width(d, s, size) <= max_w:
         return s
     lo, hi = 0, len(s)

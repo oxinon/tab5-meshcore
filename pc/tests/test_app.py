@@ -76,7 +76,7 @@ def test_list_open_write_send(loaded):
     tx = render("chats", cfg)
     assert "Public" in tx and "#test" in tx and "Alice" in tx and app.bar_note() == "7 new"
     assert render("chats", cfg, False) == []                                    # nothing changed: nothing drawn
-    assert screens.touch("chats", 200, A.TOP + 6 + 20, cfg) == "full"           # first row = Public
+    assert screens.touch("chats", 200, A.CH_BOX[0][1] + 82, cfg) == "full"      # first row = Public
     assert A.S["chat"] == cid(m, "Public") and m.unread()[0] == 5
     tx = render("chats", cfg)
     assert any("Moin zusammen" in t for t in tx) and "Tap here to write" in tx
@@ -132,13 +132,13 @@ def test_scrolling_stays_in_range(loaded):
     assert any("Zeile 59" in t for t in first) and m.store.chats[c]["unread"] == 0
     seen = " ".join(first)
     for _ in range(80):
-        screens.touch("chats", A.SIDE_X + 20, A.TOP + 20, cfg)
+        tap("chats", cfg, A.OLDER)
         seen += " ".join(render("chats", cfg, False))
     assert all("Zeile %d " % i in seen + " " for i in range(60))                # paging up skips nothing
     top = A.S["scroll"]
     assert 0 < top <= A.S["total"]
     for _ in range(80):
-        screens.touch("chats", A.SIDE_X + 20, A.TOP + 100, cfg)
+        tap("chats", cfg, A.NEWER)
         render("chats", cfg, False)
     assert A.S["scroll"] == 0
 
@@ -172,11 +172,35 @@ def test_node_page(loaded):
     m.note("Trace: a2 (SNR 5.5)")
     tx = render("node", cfg)
     assert "Heltec V4" in tx and "Advert near" in tx and "3 of 40" in tx
-    boxes = A._node_boxes()
+    boxes = A.NODE_BOXES
     assert tap("node", cfg, boxes[5]) and not app.JOBS and "Really restart?" in render("node", cfg, False)
     assert tap("node", cfg, boxes[5]) and len(app.JOBS) == 1
     m.state = "lost"
     assert tap("node", cfg, boxes[0]) is False and len(app.JOBS) == 1
+
+
+def test_two_tiles_of_chats(loaded):
+    """Channels and direct messages: a tile each, with their own pages; the arrow keys go through both."""
+    cfg, m = loaded
+    render("chats", cfg)
+    left, right = A._chat_lists()
+    assert len(left) == 3 and len(right) == 2 and left + right == m.chat_list()
+    x, y, w, h = A.CH_BOX[1]
+    assert screens.touch("chats", x + 200, y + 62 + A.ROW_H + 20, cfg) == "full" and A.S["chat"] == right[1]
+    A.on_nav("chats")
+    assert screens.touch("chats", x + 200, y + 62 + 2 * A.ROW_H + 20, cfg) is False             # nothing there
+    assert screens.touch("chats", *[v + 5 for v in A.CH_PAGE[1][1][:2]], cfg) is False           # one page only: no buttons
+    for k, sel in (("DOWN", 0), ("RIGHT", 3), ("DOWN", 4), ("LEFT", 1), ("END", 4), ("HOME", 0)):
+        assert keys("chats", cfg, k) is True and A.S["sel"] == sel, k
+        render("chats", cfg, False)
+    assert keys("chats", cfg, "RIGHT", "ENTER") == "full" and A.S["chat"] == right[0]
+    A.on_nav("chats")
+    msg = m.store.chats[right[0]]["msgs"][-1]
+    for i in range(10):
+        m.store.add("d-%064x" % i, dict(msg, own=False))
+    assert "DIRECT  1 / 2" in render("chats", cfg) and "CHANNELS" in render("chats", cfg)
+    assert tap("chats", cfg, A.CH_PAGE[1][1]) is True and (A.S["page0"], A.S["page1"]) == (0, 1)
+    assert "DIRECT  2 / 2" in render("chats", cfg, False)
 
 
 def api(method, path, body=None):

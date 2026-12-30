@@ -74,20 +74,26 @@ def test_navigation_in_two_rows(upright):
 
 
 def test_places_do_not_overlap(upright):
-    rows = (16, A.TOP + 6, A.LIST_W, A.ROWS * A.ROW_H)
-    inside(A.SIDE + [A.ADD, rows])
+    for k, (x, y, w, h) in enumerate(A.CH_BOX):
+        inside([(x, y + 62, w, A.ROWS * A.ROW_H), (A.ADD, A.CH_ALL)[k]] + A.CH_PAGE[k], y, y + h)
+    inside(A.CH_BOX)
     inside([A.BACK, A.QR_BTN, A.DEL_BTN, A.OLDER, A.NEWER, (0, A.AREA_Y, 720, 100)])
     inside([A.BACK, A.N_FIELD, A.N_CREATE, A.N_SCAN, *A.N_KINDS])
     inside([A.SCAN_BACK, (A.SCAN_X, A.SCAN_Y, 320, 240), A.SCAN_ADD, A.SCAN_AGAIN])
     inside(A._filters() + [A.C_SEARCH, (16, A.C_Y, A.LIST_W, A._c_rows() * A.C_ROW)] + A.SIDE + [A.C_ADD])
-    inside(A._node_boxes())
-    inside(A._node_boxes() + [A.NODE_SET, A.NODE_CON])
-    inside([A.BACK, *A.CON_KINDS, A.CON_FIND, (16, A.CON_Y, 688, A.CON_ROWS * A.SET_ROW)])
+    inside(list(A.N_TILE.values()))
+    inside(A.NODE_BOXES, A.N_TILE["actions"][1], sum(A.N_TILE["actions"][1::2]))
+    inside([A.NODE_SET, A.NODE_CON], A.N_TILE["setup"][1], sum(A.N_TILE["setup"][1::2]))
+    inside([A.HEAD, A.R_BOX, A.R_ACT])
+    inside(A.R_BOXES, A.R_ACT[1], sum(A.R_ACT[1::2]))
+    inside([A.HEAD, A.STATS, *A.CHARTS])
+    inside([A.HEAD, *A.CT_BOX])
+    inside([A.BACK, *A.CON_KINDS, A.CON_FIND, (16, A.CON_Y, 688, A.NEAR_ROWS * A.SET_ROW)])
     inside(A.ACTIONS)
     inside([A.BACK, *A.SET_TABS, (16, A.SET_Y, 688, 7 * A.SET_ROW)])
     for t in A.N.TABLE:
         if t[3] not in A.N.TYPED:
-            inside([A.BACK, (16, A.SET_Y, 688, 80)] + [b for _v, _t, b in A._set_options(t[0])] + [(16, 1090, 688, 30)])
+            inside([A.BACK, (16, A.BODY[1], 688, 88)] + [b for _v, _t, b in A._set_options(t[0])] + [(16, 1090, 688, 30)])
     inside(A.M_BTN + [(0, A.TOP, A.M_W, A.M_H)])
     inside([A.CC_NODE, A.CC_MSG, (16, screens.SPLIT["y0"], 688, screens.SPLIT["y1"] - screens.SPLIT["y0"])])
     kb = keyboard.Keyboard()
@@ -168,13 +174,13 @@ def test_writing_and_paging(upright):
 
 def test_lists_and_search(upright):
     cfg, m = upright
-    assert A.ROWS == 12
+    assert A.ROWS == 5
     render("chats", cfg)
-    assert screens.touch("chats", 600, A.TOP + 6 + 20, cfg) == "full" and A.S["chat"]       # the whole width belongs to the row
+    assert screens.touch("chats", 600, A.CH_BOX[0][1] + 82, cfg) == "full" and A.S["chat"]       # the whole width belongs to the row
     A.on_nav("chats")
     assert tap("chats", cfg, A.ADD) == "full" and A.S["new"]
     A.on_nav("chats")
-    assert tap("chats", cfg, A.SIDE[2]) is True and m.unread() == (0, 0)
+    assert tap("chats", cfg, A.CH_ALL) is True and m.unread() == (0, 0)
     A.on_nav("contacts")
     render("contacts", cfg)
     for i in range(20):
@@ -202,6 +208,6 @@ def test_clock_and_map(upright):
     A.VIEW.update(z=8, sel=None)
     assert any("BKG" in t for t in render("map", cfg))                      # the licence of the map
     assert tap("map", cfg, A.M_BTN[0]) is True and A.VIEW["z"] == 9
-    assert screens.touch("map", 100, A.TOP + 900, cfg) is True
+    assert screens.touch("map", 100, A.TOP + 880, cfg) is True
     A.VIEW.update(z=None, x=0, y=0, sel=None)
     A.on_nav("chats")

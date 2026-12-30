@@ -88,17 +88,17 @@ def header_steps(d, y0, title):
     yield
 
 
-def kv(d, x, y, label, value, w=560, color=None, size="small"):
+def kv(d, x, y, label, value, w=560, color=None, size="small", bg=disp.BLACK):
     """Label on the left (dimmed), value right-aligned. The value is replaced in place:
     only the space left of the new value is cleared, the value itself is drawn with its background."""
     value = str(value)
-    d.text(label, x, y, disp.FG_DIM, size=size, bg=disp.BLACK)
+    d.text(label, x, y, disp.FG_DIM, size=size, bg=bg)
     vw = d.text_width(value, size)
     lw = d.text_width(label, size) + 16
     gap = w - lw - vw
     if gap > 0:
-        d.clear_rect(x + lw, y, gap, d.line_height(size))
-    d.text_right(value, x + w, y, color or disp.FG, size=size, bg=disp.BLACK)
+        d.clear_rect(x + lw, y, gap, d.line_height(size), bg)
+    d.text_right(value, x + w, y, color or disp.FG, size=size, bg=bg)
 
 
 def bar(d, x, y, w, h, pct, color, frame=True):

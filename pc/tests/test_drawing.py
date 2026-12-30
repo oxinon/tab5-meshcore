@@ -125,6 +125,42 @@ def test_search_console_and_fields(device):
     write(d, "chats", cfg, KEYS)
 
 
+def test_values_on_tiles(device):
+    """Values change, rows and buttons come and go: no remains on the tiles."""
+    cfg, m, d = device
+    A.on_nav("node")
+    d.clear()
+    draw(d, "node", cfg, True)
+    m.trend = [[-108, 1.0], None, [-104, 3.0], [-105, None], [-105, 2.5]]
+    m.stats = {"noise": -108, "uptime": 6000, "sent": 5, "recv": 123456, "rx_errors": 7}
+    m.info["name"] = "Jörg y"
+    for text in ("Trace: a2 (SNR 5.5), 3f (SNR 7.5), b1 (SNR 1.5)", "Advert sent"):
+        m.note(text)
+        same(d, "node", cfg, "log")
+    for state in ("connecting", "lost", "loading", "displaced", "online"):
+        m.state = state
+        same(d, "node", cfg, state)
+    A._sure("reboot")
+    same(d, "node", cfg, "question")
+    A.S["sure"] = None
+    A.on_nav("chats")
+    d.clear()
+    draw(d, "chats", cfg, True)
+    left, right = A._chat_lists()
+    gone = {}
+    for step in range(3):
+        if step == 1:                                   # more than one page, then back to less than before
+            for i in range(9):
+                m.store.add("d-%064x" % i, dict(m.store.chats[right[0]]["msgs"][-1], own=False))
+        if step == 2:
+            gone = [c for c in m.store.chats if c[:2] == "d-"]
+            for c in gone:
+                del m.store.chats[c]
+        for sel in (0, 3, None):
+            A.S["sel"] = sel
+            same(d, "chats", cfg, "chats %d, row %s" % (step, sel))
+
+
 def test_interrupted(device):
     """The keyboard comes and goes while the page is still being drawn."""
     cfg, m, d = device

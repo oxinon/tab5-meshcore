@@ -230,7 +230,8 @@ class _Surface:
         if getattr(self, "bg", self.fg) != self.fg:
             self._fill(x, y, self._w(s, font), _metrics(px)[1], self.bg)
         if not _PIL:
-            # indicate text as a bar (height of the font, width as drawn)
+            # indicate text as a bar (real height of the font, width as drawn)
+            px = _metrics(px)[0]
             self._fill(x, y + px // 4, self._w(s, font), max(1, px // 2), self.fg)
             return
         w, h = self._w(s, font) + 2, _metrics(px)[1]

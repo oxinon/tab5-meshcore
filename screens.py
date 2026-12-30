@@ -64,15 +64,17 @@ def turn(d, portrait):
 
 
 def _arrange(portrait):
-    global WIFI_BTN, PORTRAIT, W, H, NAV_H, NAV_Y, CONTENT_H, C2, CW, CLOCK_DY
+    global WIFI_BTN, SYS_BOX, PORTRAIT, W, H, NAV_H, NAV_Y, CONTENT_H, CLOCK_DY
     PORTRAIT = bool(portrait)
     W, H, NAV_H = (720, 1280, 156) if portrait else (1280, 720, 84)
     NAV_Y = H - NAV_H                           # 636, upright 1124
-    WIFI_BTN = (W // 2 - 110, TOP + 6, 220, 56)  # page System, opens wifi_page
+    # page System: tiles network, device, address of the web interface; the button opens wifi_page
+    SYS_BOX = [(16, TOP + 13, 688, 420), (16, TOP + 445, 688, 420), (16, TOP + 877, 688, 170)] if portrait else \
+        [(16, TOP + 13, 618, 420), (646, TOP + 13, 618, 420), (16, TOP + 445, 1248, 115)]
+    WIFI_BTN = (468, TOP + 977, 220, 56) if portrait else (1028, TOP + 474, 220, 58)
     CONTENT_H = NAV_Y - TOP                     # 572, upright 1060
     SPLIT.update({"lx": 16, "lw": 688, "y0": TOP + 12, "y1": TOP + 492} if portrait else
                  {"lx": 24, "lw": 600, "y0": TOP + 16, "y1": NAV_Y - 16})
-    C2, CW = (40, 640) if portrait else (680, 560)      # columns for kv(); upright one below the other
     CLOCK_DY = 200 if portrait else 0
     _BAR["key"] = None
 
@@ -469,9 +471,6 @@ def _scheme():
         return "http"
 
 
-C1 = 40                       # left column for kv(), the other one in arrange()
-
-
 # ---------------------------------------------------------------------
 # Device
 # ---------------------------------------------------------------------
@@ -484,22 +483,35 @@ def _uptime_txt(s):
 
 
 def _system(d, cfg, full):
-    """Network (left) and device (right) on one page, address of the web interface at the bottom."""
+    """Three tiles: network, device, address of the web interface with the button for the WiFi."""
     net = live_state.STATE.get("net") or {}
     if full:
-        gfx.header(d, TOP, "System", "v" + app_info.fw_version(), disp.FG_FAINT)
-    yield
-    if full:
-        gfx.button(d, WIFI_BTN, "WiFi", size="small")
-    y = TOP + 88
+        for (x, y, w, h), title, right in zip(SYS_BOX, ("NETWORK", "DEVICE", "WEB UI"), ("", "v" + app_info.fw_version(), "")):
+            yield from app_screens._tile(d, x, y, w, h)
+            d.text(title, x + 20, y + 12, disp.ACCENT, size="small", bg=gfx.CARD)
+            if right:
+                d.text_right(right, x + w - 20, y + 12, disp.FG_DIM, size="small", bg=gfx.CARD)
+            yield
+        x, y, w, h = WIFI_BTN
+        d.round_rect(x, y, x + w, y + h, 12, gfx.CARD_LINE)
+        d.text_middle("WiFi", x + w // 2, y + h // 2, disp.FG, size="small")
+        yield
     L = gfx.LINE
+
+    def kv(k, label, value, color=None):
+        """Row k of the network tile, from 10 on of the device tile"""
+        x, y, w, _h = SYS_BOX[k // 10]
+        gfx.kv(d, x + 20, y + 52 + k % 10 * L, label, value, w - 40, color, bg=gfx.CARD)
+
     li = eth.info()
     lan = li.get("ip")
-    gfx.kv(d, C1, y, "LAN", lan or (li.get("msg") or "-"), CW, disp.UP if lan else disp.AMBER)
-    gfx.kv(d, C1, y + L, "Netmask", li.get("netmask") or "-", CW)
-    gfx.kv(d, C1, y + 2 * L, "Gateway", li.get("gateway") or "-", CW)
-    gfx.kv(d, C1, y + 3 * L, "DNS", li.get("dns") or "-", CW)
-    gfx.kv(d, C1, y + 4 * L, "Address", "static" if li.get("static") else "DHCP", CW)
+    kv(0, "LAN", lan or (li.get("msg") or "-"), disp.UP if lan else disp.AMBER)
+    kv(1, "Netmask", li.get("netmask") or "-")
+    yield
+    kv(2, "Gateway", li.get("gateway") or "-")
+    kv(3, "DNS", li.get("dns") or "-")
+    yield
+    kv(4, "Address", "static" if li.get("static") else "DHCP")
     yield
     mode = net.get("mode")
     if mode == "sta":
@@ -509,49 +521,51 @@ def _system(d, cfg, full):
         col = disp.AMBER if net.get("fallback") else None
     else:
         wifi, col = "off", disp.FG_DIM
-    gfx.kv(d, C1, y + 5 * L, "WiFi", wifi, CW, col)
-    sch = _scheme()
-    gfx.kv(d, C1, y + 6 * L, "HTTPS", "on" if sch == "https" else "off", CW,
-           disp.UP if sch == "https" else disp.AMBER)
-    src = ntp_clock.source() or "not set"
-    gfx.kv(d, C1, y + 7 * L, "Clock", "{}{}".format(src, " (NTP ok)" if ntp_clock.ntp_ok() else ""), CW,
-           disp.UP if ntp_clock.ntp_ok() else (disp.FG if ntp_clock.is_synced() else disp.ALERT_RED))
-    gfx.kv(d, C1, y + 8 * L, "NTP server", ntp_clock.server(cfg), CW)
+    kv(5, "WiFi", _fit(d, wifi, "small", SYS_BOX[0][2] - 130), col)
     yield
-    if PORTRAIT:
-        y += 9 * L + 16
-    gfx.kv(d, C2, y, "Firmware", hal.firmware_name().replace(" with ESP32P4", ""), CW)
-    gfx.kv(d, C2, y + L, "Host name", hal.hostname(), CW)
-    gfx.kv(d, C2, y + 2 * L, "Network sockets", "56 (own firmware)" if hal.IS_BMS_FW else "10 (UIFlow2)", CW,
-           None if hal.IS_BMS_FW else disp.AMBER)
-    gfx.kv(d, C2, y + 3 * L, "Running for", _uptime_txt(live_state.uptime_s()), CW)
+    sch = _scheme()
+    kv(6, "HTTPS", "on" if sch == "https" else "off", disp.UP if sch == "https" else disp.AMBER)
+    src = ntp_clock.source() or "not set"
+    kv(7, "Clock", "{}{}".format(src, " (NTP ok)" if ntp_clock.ntp_ok() else ""),
+       disp.UP if ntp_clock.ntp_ok() else (disp.FG if ntp_clock.is_synced() else disp.ALERT_RED))
+    yield
+    kv(8, "NTP server", _fit(d, ntp_clock.server(cfg), "small", SYS_BOX[0][2] - 200))
+    yield
+    kv(10, "Firmware", _fit(d, hal.firmware_name().replace(" with ESP32P4", ""), "small", SYS_BOX[1][2] - 180))
+    yield
+    kv(11, "Host name", hal.hostname())
+    yield
+    kv(12, "Network sockets", "56 (own firmware)" if hal.IS_BMS_FW else "10 (UIFlow2)", None if hal.IS_BMS_FW else disp.AMBER)
+    yield
+    kv(13, "Running for", _uptime_txt(live_state.uptime_s()))
+    yield
     mf = hal.mem_free()
-    gfx.kv(d, C2, y + 4 * L, "Free RAM", "{} KB".format(mf // 1024) if mf is not None else "-", CW)
+    kv(14, "Free RAM", "{} KB".format(mf // 1024) if mf is not None else "-")
     yield
     try:
         p = perf.summary()
-        gfx.kv(d, C2, y + 5 * L, "Loop lag avg / max", "{:.1f} / {} ms".format(p["lag_avg_ms"], p["lag_max_ms"]),
-               CW, disp.AMBER if p["lag_max_ms"] > 200 else None)
+        kv(15, "Loop lag avg / max", "{:.1f} / {} ms".format(p["lag_avg_ms"], p["lag_max_ms"]), disp.AMBER if p["lag_max_ms"] > 200 else None)
     except Exception:
         pass
+    yield
     pct, volt = hal.battery()
-    gfx.kv(d, C2, y + 6 * L, "Battery", "{} % ({:.2f} V)".format(pct, volt) if pct is not None and volt
-           else "-", CW)
+    kv(16, "Battery", "{} % ({:.2f} V)".format(pct, volt) if pct is not None and volt else "-")
+    yield
     pw = auth.initial_password()
     if pw:
-        gfx.kv(d, C2, y + 7 * L, "Login (initial)", "{} / {}".format(auth.user(), pw), CW, disp.AMBER)
+        kv(17, "Login (initial)", "{} / {}".format(auth.user(), pw), disp.AMBER)
     else:
-        gfx.kv(d, C2, y + 7 * L, "Login", auth.user(), CW)
+        kv(17, "Login", auth.user())
+    yield
     usb = usb_keyboard.STATE
-    gfx.kv(d, C2, y + 8 * L, "USB keyboard", usb["text"], CW, disp.UP if usb["device"] else disp.FG_DIM)
+    kv(18, "USB keyboard", usb["text"], disp.UP if usb["device"] else disp.FG_DIM)
     yield
     if full:
         ip = lan or net.get("ip")
         url = "{}://{}".format(sch, ip) if ip else "-"
-        yy = y + 9 * L + 4
-        d.hline(32, yy, W - 64, disp.FG_FAINT)
-        d.text("Web UI", C1, yy + 22, disp.FG_DIM, size="small", bg=disp.BLACK)
-        d.text_middle(url, W // 2, yy + (84 if PORTRAIT else 34), disp.ACCENT, size=d.fit_size(url, "medium", W - 60))
+        x, y, w, h = SYS_BOX[2]
+        room = w - 40 if PORTRAIT else w - 300
+        d.text(url, x + 20, y + 52, disp.FG, size=d.fit_size(url, "medium", room), bg=gfx.CARD)
 
 
 # ---------------------------------------------------------------------

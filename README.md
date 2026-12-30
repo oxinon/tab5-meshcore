@@ -6,6 +6,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 | | |
 |---|---|
 | ![Clock page with node state and latest messages](docs/clock.png) | ![Conversation with on-screen keyboard](docs/writing.png) |
+| ![Channels and direct messages](docs/chats.png) | ![Node](docs/node.png) |
 | ![Contacts](docs/contacts.png) | ![QR code of a channel](docs/channel.png) |
 | ![Settings of the node](docs/settings.png) | ![Display lock with keypad](docs/lock.png) |
 | ![Radio of the node with its history](docs/radio.png) | ![WiFi on the display](docs/wifi.png) |
@@ -49,7 +50,7 @@ official one of MeshCore or M5Stack.
 - **Manage repeaters by radio** (rooms and sensors too): open a repeater on the page Contacts, then "Manage". After the login with its password you get its status (battery,
   running time, noise, airtime, packets), buttons for neighbours, advert, clock and restart, and a console for all its
   [commands](https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md). The password is not stored; the repeater remembers the node.
-- **Radio:** page Node, "Radio": noise floor, airtime, packets and errors of your own node, with the history of the last 12 hours, and a search for
+- **Radio:** page Node, "Details" on the tile Radio: noise floor, airtime, packets and errors of your own node, with the history of the last 12 hours, and a search for
   repeaters, rooms and sensors in direct reach with the signal in both directions.
 - **WiFi on the display:** page System, "WiFi": search for networks, tap one, enter its password. The new network is only saved when the connection stands,
   otherwise the Tab5 goes back to the old one.

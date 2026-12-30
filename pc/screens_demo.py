@@ -136,9 +136,9 @@ async def main():
         shot("16_map", "map", False)
     A.on_nav("node")
     await m.trace()
-    shot("8_node", "node")
     import math
     m.trend = [None if 100 < i < 120 else [-108 + round(3 * math.sin(i / 20)), round(3 + 2 * math.sin(i / 9), 1)] for i in range(300)]
+    shot("8_node", "node")
     m.stats["tele"] = [("Voltage", "3.98 V", 1), ("Temperature", "25.5 \u00b0C", 1)]
     A.S["rad"] = {"tab": "stats"}
     shot("35_radio", "node")

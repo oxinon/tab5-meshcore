@@ -28,8 +28,8 @@ def test_draw_all_screens(demo):
     cfg, _ = demo
     texts = _draw_all(cfg)
     assert "network" not in texts
-    assert any("SYSTEM" in t for t in texts["system"])
-    assert any("Web UI" in t for t in texts["system"]) and any("LAN" in t for t in texts["system"])
+    assert any("DEVICE" in t for t in texts["system"])
+    assert any("WEB UI" in t for t in texts["system"]) and any("LAN" in t for t in texts["system"])
     assert any("Free RAM" in t for t in texts["system"]) and any("NTP server" in t for t in texts["system"])
     for n, tx in texts.items():
         assert "TAB5 MESHCORE" in tx, n                          # Statusleiste
