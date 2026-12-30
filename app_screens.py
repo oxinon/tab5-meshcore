@@ -65,7 +65,7 @@ def arrange(portrait):
     """All places on the screen. Called by screens.arrange(); the page has to be drawn completely afterwards.
     Everything lies on tiles in a grid (_cell), like the dashboards of Tab5 Home. Landscape: buttons of the lists in a column
     on the right. Upright: lists over the whole width, buttons in a row below them."""
-    global PORTRAIT, W, NAV_Y, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, SIDE_N, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
+    global PORTRAIT, W, NAV_Y, END, KB_Y, SIDE_X, SIDE_W, LIST_W, LIST_END, SIDE, SIDE_N, ADD, ROWS, CC_NODE, CC_MSG, CC_ROW_Y
     global CELL_W, CELL_H, HEAD, HEAD_2, BODY, FORM, CH_BOX, CH_ALL, CH_PAGE
     global TITLE_W, QR_BTN, DEL_BTN, OLDER, NEWER, AREA_Y, AREA_W, MSG_R, TEXT_W, ASK_W, N_FIELD, N_KINDS, N_SCAN, N_CREATE, N_TEXT
     global SCAN_X, SCAN_Y, SCAN_TX, SCAN_TY, SCAN_BACK, SCAN_ADD, SCAN_AGAIN, SCAN_BOX, SCAN_PIC, QR_X, QR_Y, SHARE_X, SHARE_BACK, SHARE_Y, SHARE_KEY, SHARE_BOX
@@ -76,8 +76,8 @@ def arrange(portrait):
     PORTRAIT = bool(portrait)
     W, NAV_Y = (720, 1124) if portrait else (1280, 636)
     CELL_W, CELL_H = (338, 162) if portrait else (303, 174)
-    KB_Y = NAV_Y - keyboard.HEIGHT              # 388, upright 812
     END = NAV_Y - 12                            # lower edge of the tiles
+    KB_Y = END + 3 - keyboard.HEIGHT            # 379, upright 803; the keys end 3 px higher: at the lower edge of the tiles
     SIDE_X, SIDE_W = W - 152, 136               # column with buttons on the right
     LIST_W = W - 32 if portrait else SIDE_X - 32
     LIST_END = W if portrait else SIDE_X - 10   # touches right of it do not belong to the list
@@ -832,7 +832,7 @@ ROUND = 8                                   # corners of the messages; the butto
 
 
 def _input_y():
-    return (KB_Y if S["typing"] else NAV_Y) - BTN_H - 6
+    return KB_Y - BTN_H - 6 if S["typing"] else END - BTN_H
 
 
 def _area_h():

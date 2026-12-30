@@ -151,7 +151,7 @@ def _password(d):
     A._button(d, "w_show", A.N_KINDS[0], "Hide password" if S["show"] else "Show password", off=free, bg=gfx.CARD)
     yield
     hint = "Anybody can read along in an open network." if free else "Empty: the saved password." if _known(name) else "It is saved on the Tab5 when the connection stands."
-    y = A.N_KINDS[0][1] + 70
+    y = A.N_KINDS[0][1] + (70 if A.PORTRAIT else 62)
     yield from A._para(d, "w_h", 36, y, hint, disp.FG_DIM, gfx.CARD)
     y += 84 if A.PORTRAIT else 40
     if S["busy"] or S["note"]:

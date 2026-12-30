@@ -1,5 +1,9 @@
 # Changes
 
+## 0.17.1 (2026-12-30)
+
+- The on-screen keyboard and the input line of a conversation end at the same height as the tiles, no longer directly above the line.
+
 ## 0.17.0 (2026-12-30)
 
 - New design of the display pages, like the dashboards of Tab5 Home: everything lies on round tiles in a grid, with golden titles and large
