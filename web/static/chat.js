@@ -16,6 +16,8 @@ const MC = {
       if (b) MC.open(b.dataset.id);
       else if (e.target.closest('[data-new]')) SHARE.create(async id => { MC.ver = null; await MC.poll(); if (id) MC.open(id); });
     });
+    document.addEventListener('click', e => { if (!e.target.closest('#m_menu summary')) $('m_menu').open = false; });
+    $('mc').addEventListener('viewclosed', () => { MC.id = null; MC.list(); });
     const want = new URLSearchParams(location.search).get('chat');
     if (want) await MC.open(want);
     MC.loop();
@@ -35,6 +37,11 @@ const MC = {
     const h = a.toLocaleTimeString(LOCALE, {hour: '2-digit', minute: '2-digit'});
     return a.toDateString() === now.toDateString() ? h : a.toLocaleDateString(LOCALE, {day: '2-digit', month: '2-digit'}) + ' ' + h;
   },
+  day(ts) {
+    const a = new Date(ts * 1000), d = new Date(), today = d.toDateString();
+    d.setDate(d.getDate() - 1);
+    return a.toDateString() === today ? t('Today') : a.toDateString() === d.toDateString() ? t('Yesterday') : a.toLocaleDateString(LOCALE, {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'});
+  },
   list() {
     let html = '<button type="button" data-new="1">+ ' + esc(t('New channel')) + '</button>', dm = null;
     for (const c of MC.chats) {
@@ -48,10 +55,10 @@ const MC = {
   },
   async open(id) {
     MC.id = id; MC.msgs = []; $('m_text').value = ''; $('m_msg').textContent = '';
-    $('mc').classList.add('open');
+    openView($('mc'));
     await MC.load(true); MC.list();
   },
-  close() { MC.id = null; $('mc').classList.remove('open'); MC.list(); },
+  close() { closeView($('mc')); },
   async load(bottom) {
     const id = MC.id, d = await getJSON('/api/chat?id=' + encodeURIComponent(id));
     if (id !== MC.id) return;
@@ -61,6 +68,7 @@ const MC = {
     $('m_name').textContent = d.name;
     $('m_del').hidden = !id.startsWith('d-') || !d.messages.length;
     $('m_qr').hidden = $('m_cdel').hidden = id.startsWith('d-');
+    $('m_menu').hidden = id.startsWith('d-') && !d.messages.length;
     $('m_text').disabled = !!d.blocked; $('m_text').placeholder = d.blocked ? trServer(d.blocked) : t(d.place ? 'Message, your position is added' : 'Message');
     MC.show(bottom); MC.count();
     const c = MC.chats.find(x => x.id === id);
@@ -79,12 +87,15 @@ const MC = {
     const box = $('m_msgs'), stick = bottom || box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     const dm = MC.id.startsWith('d-');
     let html = MC.more ? '<button type="button" class="btn btn-ghost btn-sm" data-more="1">' + esc(t('Older messages')) + '</button>' : '';
+    let day = '';
     for (const m of MC.msgs) {
+      const on = MC.day(m.ts);
+      if (on !== day) { day = on; html += '<div class="mday" data-noi18n>' + esc(on) + '</div>'; }
       let who = m.from, text = m.text;
       if (m.own) who = t('Me');
       else if (!dm) { const i = text.indexOf(': '); if (i > 0 && i <= 40) { who = text.slice(0, i); text = text.slice(i + 2); } }
       html += '<div class="mmsg' + (m.own ? ' own' : '') + (m.mention ? ' me' : '') + ' ' + esc(m.status) + '"><div class="h"><b data-noi18n' + (m.own || dm ? '' : ' data-name="' + esc(who) + '"') + '>' + esc(who) +
-        '</b><span data-noi18n>' + esc(MC.status(m)) + ' · ' + MC.time(m.ts) + '</span></div><div data-noi18n>' + esc(text) + '</div>' +
+        '</b><span data-noi18n>' + [MC.status(m), new Date(m.ts * 1000).toLocaleTimeString(LOCALE, {hour: '2-digit', minute: '2-digit'})].filter(Boolean).map(esc).join(' · ') + '</span></div><div data-noi18n>' + links(text) + '</div>' +
         (m.status === 'failed' || m.status === 'unconfirmed' ? '<button type="button" class="btn btn-ghost btn-sm" data-again="' + m.id + '">' + esc(t('Send again')) + '</button>' : '') + '</div>';
     }
     box.innerHTML = html || '<div class="hint">' + esc(t('No messages yet.')) + '</div>';
@@ -125,6 +136,6 @@ const MC = {
     MC.gone(await postJSON('/api/node', {op: 'channel_delete', slot: c.slot, id: c.id}));
   },
   gone(r) {
-    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = $('m_qr').hidden = $('m_cdel').hidden = true; $('m_text').disabled = true; $('mc').classList.remove('open'); MC.count(); MC.poll(); }
+    MC.say(r); if (r.data.ok) { MC.id = null; MC.msgs = []; $('m_name').textContent = ''; $('m_msgs').innerHTML = ''; $('m_del').hidden = $('m_qr').hidden = $('m_cdel').hidden = $('m_menu').hidden = true; $('m_text').disabled = true; if ($('mc').classList.contains('open')) closeView($('mc')); MC.count(); MC.poll(); }
   }
 };

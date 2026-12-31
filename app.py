@@ -48,16 +48,16 @@ PAGE = 50                                   # messages or contacts per answer
 LAYOUTS = ("de", "us")
 
 PAGES = [
-    {"key": "CHAT", "path": "/", "aliases": ("/index.html",), "file": "chat.html", "assets": ("chat.js", "share.js"),
+    {"key": "CHAT", "path": "/", "aliases": ("/index.html",), "file": "chat.html", "assets": ("mesh.css", "chat.js", "share.js"),
      "title": "Messages", "sub": "Channels and direct messages", "menu_sub": "Channels and direct messages",
      "icon": '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8.5l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6.5'
              'A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8M8 12.5h5"/>'},
-    {"key": "CONTACTS", "path": "/contacts", "file": "contacts.html", "assets": ("share.js",),
+    {"key": "CONTACTS", "path": "/contacts", "file": "contacts.html", "assets": ("mesh.css", "share.js"),
      "title": "Contacts", "sub": "Devices the node has heard", "menu_sub": "Devices the node has heard",
      "icon": '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.6 2.7-5.5 5.5-5.5s4.9 1.9 5.5 5.5"/>'
              '<path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2 .7 3.2 2.4 3.5 5.1"/>'},
-    {"key": "NODE", "path": "/node", "file": "node.html", "assets": ("share.js",),
-     "title": "Node", "sub": "Connection, channels and settings of the node", "menu_sub": "Connection and channels",
+    {"key": "NODE", "path": "/node", "file": "node.html", "assets": ("mesh.css", "share.js"),
+     "title": "Node", "sub": "Overview, channels and settings", "menu_sub": "Connection and channels",
      "icon": '<path d="M12 10v10.5M8.5 20.5h7"/><circle cx="12" cy="8" r="1.8"/><path d="M8 12a5.6 5.6 0 0 1 0-8M16 4a5.6 5.6 0 0 1 0 8'
              'M5.3 14.5a9.2 9.2 0 0 1 0-13M18.7 1.5a9.2 9.2 0 0 1 0 13"/>'},
 ]
@@ -428,7 +428,7 @@ async def route(method, route, q, body, writer, headers):
                 await ws.json_response(writer, {"ok": False, "msg": "not found on the node"}, status=404)
                 return True
             s = M.repeaters.session(key)
-            await ws.json_response(writer, {"name": M.contacts[key]["name"], "type": M.contacts[key]["type"], "login": M.repeaters.managed(key), "tele": s["tele"],
+            await ws.json_response(writer, {"name": M.contacts[key]["name"], "flags": M.contacts[key]["flags"], "seen": M.contacts[key]["seen"], "type": M.contacts[key]["type"], "login": M.repeaters.managed(key), "tele": s["tele"],
                                             "tele_at": s["tele_at"], "way": [(h, c and c["name"], sure) for h, c, sure in M.way(key)], "hops": M.contacts[key]["hops"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
                                             "status": M.repeaters.rows(key), "log": s["log"]})
         elif route == "/api/radio":                         # statistics, history and the nodes in reach

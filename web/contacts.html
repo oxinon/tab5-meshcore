@@ -1,59 +1,83 @@
-<!-- Page (app.PAGES "CONTACTS"): contacts of the node. GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path | contact_add | contact_share | favourite}.
+<!-- Page (app.PAGES "CONTACTS"): contacts of the node, list on the left, the open contact on the right (mesh.css .split).
+     GET /api/contacts?q=&type=&from=, POST /api/node {op: contact_delete | contact_path | contact_add | contact_share | favourite}.
      One contact: GET /api/repeater?key=, POST /api/node {op: values | rep_login | rep_status | rep_cli}. Link to it: /contacts?open=<key>. -->
-<div class="card">
-<div class="row">
-  <div><label for="c_q">Search</label><input id="c_q" type="search" autocomplete="off" placeholder="Name"></div>
-  <div><label for="c_type">Type</label><select id="c_type"><option value="0">All</option><option value="fav">Favourites</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
+<style>
+.clist { display: flex; flex-direction: column; }
+.cfind { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: 8px; }
+.wrap .clist .btns { margin: 10px 0 4px; }
+.crows { flex: 1; min-height: 0; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.crows .crow { padding: 0 6px 0 12px; gap: 10px; }
+.crow.sel { background: var(--field); box-shadow: inset 3px 0 0 var(--accent); }
+.wrap .crow .open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: 0; padding: 9px 0; border: 0; background: none; text-align: left; font-weight: 400; transform: none; }
+.crow .l1 { display: flex; gap: 8px; align-items: baseline; }
+.crow .l1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.wrap .star { margin: 0; padding: 0; width: 36px; flex: none; border-color: transparent; background: none; font-size: 17px; color: var(--muted); }
+.wrap .star[aria-pressed="true"] { color: var(--warn); }
+#r_tiles { display: flex; flex-wrap: wrap; }
+#r_tiles .ntile { flex: 1 1 130px; }
+.vbody h3:first-child { margin-top: 0; }
+@media (max-width: 760px) { .crows { overflow: visible; } .cempty { display: none; } }
+</style>
+<div class="split" id="cc">
+<div class="clist list">
+  <div class="cfind"><input id="c_q" type="search" autocomplete="off" placeholder="Search" aria-label="Search">
+    <select id="c_type" aria-label="Type"><option value="0">All</option><option value="fav">Favourites</option><option value="1">Chat</option><option value="2">Repeater</option><option value="3">Room</option><option value="4">Sensor</option></select></div>
+  <div class="btns"><button type="button" id="c_add" onclick="SHARE.contact(() => { $('c_q').value = ''; $('c_type').value = '0'; load(); })">+ <span>Add contact</span></button> <button type="button" id="c_me" onclick="SHARE.show('me')">My QR code</button></div>
+  <div class="hint" id="c_full" style="color:var(--serious)" hidden>The contact list of the node is full: new contacts are not added. Delete some, or allow the node to replace old ones (page Node, Settings). Favourites are never replaced.</div>
+  <div class="hint"><span id="c_count"></span> <span id="c_msg" role="status"></span></div>
+  <div class="crows"><div id="c_tab"></div><p style="text-align:center"><button type="button" id="c_more" onclick="load(true)" hidden>Show more</button></p></div>
 </div>
-<p><button type="button" id="c_add" onclick="SHARE.contact(() => { $('c_q').value = ''; $('c_type').value = '0'; load(); })">+ <span>Add contact</span></button> <button type="button" id="c_me" onclick="SHARE.show('me')">My QR code</button></p>
-<div class="hint" id="c_count"></div>
-<div class="hint" id="c_full" style="color:var(--serious)" hidden>The contact list of the node is full: new contacts are not added. Delete some, or allow the node to replace old ones (page Node, Settings). Favourites are never replaced.</div>
-<div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><thead><tr><th></th><th style="text-align:left">Name</th><th style="text-align:left">Type</th><th style="text-align:left">Route</th><th style="text-align:left">Last advert</th><th></th></tr></thead><tbody></tbody></table></div>
-<button type="button" id="c_more" onclick="load(true)" hidden>Show more</button> <span id="c_msg" class="muted"></span>
-</div>
-<div class="card" id="r_card" hidden>
-<div class="cardhead"><h2>Contact</h2></div>
-<p><b id="r_name" data-noi18n></b> &nbsp; <span id="r_msg" class="muted" role="status"></span></p>
+<div class="view">
+<div class="vbody cempty" id="r_none"><div class="hint">Choose a contact on the left.</div></div>
+<div class="vhead" id="r_top" hidden><button type="button" class="vback" onclick="closeView($('cc'))">Back</button><b id="r_name" data-noi18n></b><button type="button" class="star" id="r_fav" title="Favourite" aria-label="Favourite">☆</button></div>
+<div class="vbody" id="r_card" hidden>
+<div class="tiles" id="r_tiles"></div>
 <p><span>Way:</span> <span id="r_way" data-noi18n></span></p>
+<div class="btns" style="margin:12px 0"><a class="btn primary" id="r_write">Message</a> <button type="button" id="r_path">Reset route</button> <button type="button" class="danger" id="r_del">Delete</button></div>
+<div class="muted" id="r_msg" role="status"></div>
 <h3>Measured values</h3>
-<div class="res" style="overflow-x:auto"><table class="data" id="r_tele"><tbody></tbody></table></div>
+<table class="data pairs" id="r_tele"><tbody></tbody></table>
 <p><button type="button" id="r_values">Ask for values</button></p>
 <div class="hint">They come by radio. A person has to allow it in the settings of their node, for repeaters, rooms and sensors log in first.</div>
 <h3 id="r_head">Manage</h3>
 <form id="r_login">
-<div class="row"><div><label for="r_pw">Password</label><input id="r_pw" type="password" maxlength="15" autocomplete="off"></div></div>
+<label for="r_pw">Password</label><input id="r_pw" type="password" maxlength="15" autocomplete="off">
 <div class="hint">Password of the administrator, of a guest, or of the room. It is not stored. Logged in here before? Then leave it empty, this node is remembered there.</div>
 <button class="primary">Log in</button>
 </form>
 <div id="r_in" hidden>
-<div class="res" style="overflow-x:auto"><table class="data" id="r_tab"><tbody></tbody></table></div>
-<p><button type="button" class="primary" data-rep="status">Get status</button> <span id="r_admin"><button type="button" id="r_neigh" data-rep="neighbors">Neighbours</button> <button type="button" data-rep="advert">Advert</button> <button type="button" data-rep="clock sync">Set clock</button> <button type="button" data-rep="reboot">Restart</button></span> <a class="btn" id="r_room">Messages</a> <button type="button" id="r_out">Log out</button></p>
+<table class="data pairs" id="r_tab"><tbody></tbody></table>
+<div class="btns" style="margin-top:12px"><button type="button" class="primary" data-rep="status">Get status</button> <span id="r_admin" class="btns"><button type="button" id="r_neigh" data-rep="neighbors">Neighbours</button> <button type="button" data-rep="advert">Advert</button> <button type="button" data-rep="clock sync">Set clock</button> <button type="button" class="danger" data-rep="reboot">Restart</button></span> <button type="button" id="r_out">Log out</button></div>
 <div id="r_con">
 <h3>Console</h3>
 <pre id="r_log" data-noi18n style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow-y:auto;margin:8px 0"></pre>
-<form id="r_cmd" class="row"><div><label for="r_text">Command</label><input id="r_text" maxlength="160" placeholder="get radio" autocomplete="off" autocapitalize="none" spellcheck="false"></div></form>
+<form id="r_cmd"><label for="r_text">Command</label><input id="r_text" maxlength="160" placeholder="get radio" autocomplete="off" autocapitalize="none" spellcheck="false"></form>
 <button type="submit" form="r_cmd">Send</button>
 <div class="hint">Every command and every answer goes by radio and can take up to a minute. Commands: <a href="https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md" target="_blank" rel="noopener">list of MeshCore</a>.</div>
 </div>
 </div>
 </div>
+</div>
+</div>
 <script>
 const TYPES = {1: 'Chat', 2: 'Repeater', 3: 'Room', 4: 'Sensor'};
-let list = [], total = 0, ver = null, timer = null, run = 0;
+let rep = null, now = null, list = [], total = 0, ver = null, timer = null, run = 0;
 function age(ts) {
   if (!ts) return t('never');
   const s = Date.now() / 1000 - ts;
   return s < 90 ? t('just now') : s < 5400 ? t('{n} min ago', {n: Math.round(s / 60)}) : s < 172800 ? t('{n} h ago', {n: Math.round(s / 3600)}) : t('{n} days ago', {n: Math.round(s / 86400)});
 }
+const way = c => c.hops == null ? t('no route yet') : c.hops === 0 ? t('direct') : c.hops === 1 ? t('1 hop') : t('{n} hops', {n: c.hops});
+const fresh = c => c.seen && Date.now() / 1000 - c.seen < 86400;
+let shownRows = '';
 function show(all) {
   $('c_count').textContent = t('{n} of {m} contacts', {n: total, m: all});
   $('c_more').hidden = list.length >= total;
-  document.querySelector('#c_tab tbody').innerHTML = list.map((c, i) => '<tr><td><button type="button" class="btn btn-ghost btn-sm" data-fav="' + i + '" aria-pressed="' + !!(c.flags & 1) + '" title="' + esc(t('Favourite')) + '" aria-label="' + esc(t('Favourite')) + '" style="font-size:18px;color:var(--accent)">' + (c.flags & 1 ? '★' : '☆') + '</button></td><td style="text-align:left"><b data-noi18n>' + esc(c.name || c.key.slice(0, 12)) + '</b></td><td style="text-align:left">' + esc(t(TYPES[c.type] || '?')) +
-    '</td><td style="text-align:left">' + esc(c.hops == null ? t('no route yet') : c.hops === 0 ? t('direct') : c.hops === 1 ? t('1 hop') : t('{n} hops', {n: c.hops})) + '</td><td style="text-align:left">' + esc(age(c.seen)) + '</td><td style="white-space:nowrap">' +
-    (c.type === 1 || c.type === 3 ? '<a class="btn btn-sm" href="/?chat=d-' + esc(c.key) + '">' + esc(t('Message')) + '</a> ' : '') +
-    '<button type="button" class="btn btn-sm" data-rkey="' + esc(c.key) + '">' + esc(t(c.type > 1 ? 'Manage' : 'Details')) + '</button> ' +
-    (c.hops == null ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-path="' + i + '">' + esc(t('Reset route')) + '</button> ') +
-    '<button type="button" class="btn btn-ghost btn-sm" data-del="' + i + '">' + esc(t('Delete')) + '</button></td></tr>').join('');
+  const html = list.map((c, i) => '<div class="crow' + (c.key === rep ? ' sel' : '') + '"><span class="dot' + (fresh(c) ? ' on' : '') + '" title="' + esc(t(fresh(c) ? 'Heard within a day' : 'Not heard for more than a day')) + '"></span>' +
+    '<button type="button" class="open" data-rkey="' + esc(c.key) + '"><span class="l1"><b data-noi18n>' + esc(c.name || c.key.slice(0, 12)) + '</b><small data-noi18n>' + esc(age(c.seen)) + '</small></span><small data-noi18n>' + esc(t(TYPES[c.type] || '?') + ' · ' + way(c)) + '</small></button>' +
+    '<button type="button" class="star" data-fav="' + i + '" aria-pressed="' + !!(c.flags & 1) + '" title="' + esc(t('Favourite')) + '" aria-label="' + esc(t('Favourite')) + '">' + (c.flags & 1 ? '★' : '☆') + '</button></div>').join('') ||
+    '<div class="hint" style="padding:12px">' + esc(t('Nothing found')) + '</div>';
+  if (html !== shownRows) { shownRows = html; $('c_tab').innerHTML = html; }          // unchanged: the focus stays where it is
 }
 async function load(more) {
   const n = ++run, from = more ? list.length : 0;
@@ -63,32 +87,33 @@ async function load(more) {
 }
 $('c_q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 300); });
 $('c_type').addEventListener('change', () => load());
-$('c_tab').addEventListener('click', async e => {
-  const f = e.target.closest('[data-fav]'), b = e.target.closest('[data-del],[data-path]');
-  if (f) {
-    const c = list[+f.dataset.fav]; f.disabled = true;
-    const r = await postJSON('/api/node', {op: 'favourite', key: c.key, on: !(c.flags & 1)});
-    $('c_msg').textContent = t(r.data.msg || ''); load();
-  }
-  if (!b) return;
-  const del = b.dataset.del != null, c = list[+(del ? b.dataset.del : b.dataset.path)];
-  if (del && !confirm(t('Delete the contact “{n}” on the node?', {n: c.name}))) return;
-  const r = await postJSON('/api/node', {op: del ? 'contact_delete' : 'contact_path', key: c.key});
-  $('c_msg').textContent = t(r.data.msg || ''); load();
+async function favourite(key, on) {
+  const r = await postJSON('/api/node', {op: 'favourite', key: key, on: on});
+  $('c_msg').textContent = t(r.data.msg || ''); shownRows = ''; load(); if (key === rep) pollRep();
+}
+$('c_tab').addEventListener('click', e => {
+  const f = e.target.closest('[data-fav]'), b = e.target.closest('[data-rkey]');
+  if (f) { const c = list[+f.dataset.fav]; f.disabled = true; favourite(c.key, !(c.flags & 1)); }
+  else if (b) openRep(b.dataset.rkey);
 });
 // ---- One contact: requests are only started here, the answers come by radio and are fetched by polling
-let rep = null, repTimer = null, repLog = '';
+let repTimer = null, repLog = '';
 const RISKY = /^(reboot|clkreboot|poweroff|shutdown|start ota|erase|password|tempradio|setperm|region|set (radio|freq|tx|repeat|prv\.key|(guest|ro)\.password))\b/i;
 const row = (a, b, before) => (before || '') + '<tr><td style="text-align:left">' + esc(a) + '</td><td style="text-align:left" data-noi18n>' + esc(b) + '</td></tr>';
 function showRep(d) {
-  $('r_name').textContent = d.name;
+  now = d;
+  $('r_name').textContent = d.name || rep.slice(0, 12);
+  $('r_fav').textContent = d.flags & 1 ? '★' : '☆'; $('r_fav').setAttribute('aria-pressed', !!(d.flags & 1));
+  $('r_tiles').innerHTML = [['Type', t(TYPES[d.type] || '?'), ''], ['Route', way(d), ''], ['Last advert', age(d.seen), fresh(d) ? 'ok' : '']].map(x =>
+    '<div class="ntile"><div class="th"><span>' + esc(t(x[0])) + '</span></div><div class="tv ' + x[2] + '" style="font-size:18px" data-noi18n>' + esc(x[1]) + '</div></div>').join('');
+  $('r_write').hidden = d.type !== 1 && d.type !== 3; $('r_write').href = '/?chat=d-' + rep; $('r_path').hidden = d.hops == null;
   $('r_msg').textContent = d.busy ? t('Waiting for the answer by radio ...') : t(d.msg || '');
   const inside = !!d.role && d.login, admin = d.role === 'admin';
   $('r_way').textContent = d.hops == null ? t('no route yet') : d.hops === 0 ? t('direct') : d.way.map(w => w[1] ? w[1] + (w[2] ? '' : '?') : w[0]).join(' → ');
-  $('r_head').hidden = !d.login; $('r_neigh').hidden = d.type !== 2; $('r_room').hidden = d.type !== 3; $('r_room').href = '/?chat=d-' + rep;
+  $('r_head').hidden = !d.login; $('r_neigh').hidden = d.type !== 2;
   document.querySelector('#r_tele tbody').innerHTML = !d.tele ? '' : row(t('As of'), new Date(d.tele_at * 1000).toLocaleString(), d.tele.map(v => row(t(v[0]) + (v[2] > 1 ? ' (' + v[2] + ')' : ''), v[1])).join(''));
   $('r_login').hidden = inside || !d.login; $('r_in').hidden = !inside; $('r_admin').hidden = $('r_con').hidden = !admin;
-  document.querySelectorAll('#r_card button:not(#r_out)').forEach(b => { b.disabled = !!d.busy; });
+  document.querySelectorAll('#r_card button:not(#r_out):not(#r_path):not(#r_del)').forEach(b => { b.disabled = !!d.busy; });
   document.querySelector('#r_tab tbody').innerHTML = d.status.map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left" data-noi18n>' + esc(r[1]) + '</td></tr>').join('') +
     (d.status.length ? '<tr><td style="text-align:left">' + esc(t('As of')) + '</td><td style="text-align:left" data-noi18n>' + esc(new Date(d.at * 1000).toLocaleString()) + '</td></tr>' : '');
   const log = d.log.map(e => (e[1] === '<' ? '' : e[1] + ' ') + e[2]).join('\n');
@@ -114,9 +139,18 @@ async function repCommand(c) {
 }
 function openRep(key) {
   rep = key; repLog = ''; $('r_log').textContent = $('r_msg').textContent = ''; $('r_pw').value = $('r_text').value = '';
-  $('r_card').hidden = false; $('r_card').scrollIntoView({behavior: 'smooth'}); pollRep();
+  $('r_card').hidden = $('r_top').hidden = false; $('r_none').hidden = true; $('r_card').scrollTop = 0; shownRows = ''; load().catch(() => {}); openView($('cc')); pollRep();
 }
-$('c_tab').addEventListener('click', e => { const b = e.target.closest('[data-rkey]'); if (b) openRep(b.dataset.rkey); });
+function leaveRep() { rep = null; clearTimeout(repTimer); $('r_card').hidden = $('r_top').hidden = true; $('r_none').hidden = false; load().catch(() => {}); }
+$('cc').addEventListener('viewclosed', leaveRep);
+$('r_fav').addEventListener('click', () => { if (now) favourite(rep, !(now.flags & 1)); });
+$('r_path').addEventListener('click', async () => { const r = await postJSON('/api/node', {op: 'contact_path', key: rep}); await pollRep(); $('r_msg').textContent = t(r.data.msg || ''); });
+$('r_del').addEventListener('click', async () => {
+  if (!confirm(t('Delete the contact “{n}” on the node?', {n: $('r_name').textContent}))) return;
+  const r = await postJSON('/api/node', {op: 'contact_delete', key: rep});
+  if (!r.ok) { $('r_msg').textContent = t(r.data.msg || 'Error'); return; }
+  $('c_msg').textContent = t(r.data.msg || ''); closeView($('cc'));
+});
 $('r_values').addEventListener('click', () => repDo({op: 'values'}));
 $('r_login').addEventListener('submit', async e => { e.preventDefault(); if (await repDo({op: 'rep_login', password: $('r_pw').value})) $('r_pw').value = ''; });
 $('r_cmd').addEventListener('submit', async e => { e.preventDefault(); if (await repCommand($('r_text').value.trim())) $('r_text').value = ''; });

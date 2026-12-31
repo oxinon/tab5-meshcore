@@ -212,7 +212,7 @@ def test_api_more(loaded):  # noqa: F811
     assert [c["key"] for c in api("GET", "/api/contacts?type=fav")[1]["contacts"]] == [SENSOR]
     st, d = api("GET", "/api/repeater?key=" + SENSOR)
     assert st == 200 and d["login"] and d["way"][0] == ["a2", "RP-Turm", True]
-    assert api("GET", "/api/repeater?key=" + ALICE)[1]["login"] is False
+    assert api("GET", "/api/repeater?key=" + ALICE)[1]["login"] is False and {"flags", "seen", "hops"} <= set(d)
     assert not api("POST", "/api/node", {"op": "rep_login", "key": ALICE, "password": "x"})[1]["ok"]
     for body in ({"op": "values", "key": ALICE}, {"op": "near"}):
         assert api("POST", "/api/node", body)[1]["ok"] and len(app.JOBS) == 1

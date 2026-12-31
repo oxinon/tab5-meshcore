@@ -64,7 +64,7 @@ def test_pages_have_navigation_and_numbers(demo):
         assert st == 200, p["path"]
         assert "__" not in re.sub(r"__init__|__file__", "", html.split("<main")[0]), "placeholder left"
         assert '<span class="pn" data-noi18n>{} &middot; </span>'.format(i + 1) in html
-        assert html.count('aria-current="page"') == 2                      # header + menu
+        assert html.count('aria-current="page"') == 3                      # header, menu, bar of narrow windows
         for q in webserver.pages():
             assert 'href="{}"'.format(q["path"]) in html
         assert app_info.NAME in html and app_info.TITLE in html

@@ -301,19 +301,20 @@ def _esc(s):
 
 
 def _nav(active):
-    """Page symbols of the header and entries of the burger menu from pages()."""
-    dots, rows = [], []
+    """Page symbols of the header, entries of the burger menu and the bar at the bottom of narrow windows, from pages()."""
+    dots, rows, tabs = [], [], []
     for p in pages():
         act = ' active" aria-current="page"' if p["key"] == active else '"'
         svg = '<svg viewBox="0 0 24 24" aria-hidden="true">{}</svg>'.format(p.get("icon", ""))
         sub = '<b class="nsub" data-noi18n>{}</b>'.format(p["nsub"]) if p.get("nsub") else ""
         dots.append('<a href="{}" class="{} title="{}" aria-label="{}">{}{}</a>'.format(
             p["path"], act, _esc(p["title"]), _esc(p["title"]), svg, sub))
+        tabs.append('<a href="{}" class="{}>{}<span>{}</span></a>'.format(p["path"], act, svg, _esc(p["title"])))
         rows.append('<a href="{}" class="settings-row{}>\n<span class="settings-row-icon">{}</span>\n'
                     '<span class="settings-row-text"><span>{}</span><span class="settings-row-sub">{}</span></span>\n'
                     '<span class="settings-row-arrow">›</span>\n</a>'.format(
                         p["path"], act, svg, _esc(p["title"]), _esc(p.get("menu_sub", ""))))
-    return "\n".join(dots), "\n".join(rows)
+    return "\n".join(dots), "\n".join(rows), "\n".join(tabs)
 
 
 def fill_template(text, extra=None):
@@ -336,9 +337,9 @@ def _page(p):
         with open(WEB_DIR + "/head.html", "rb") as f:
             head = f.read().decode("utf-8")
         num = [x["key"] for x in pages()].index(active) + 1
-        dots, rows = _nav(active)
+        dots, rows, tabs = _nav(active)
         head = fill_template(head, {
-            "__TITLE__": p["title"], "__NAV__": dots, "__MENU_PAGES__": rows,
+            "__TITLE__": p["title"], "__NAV__": dots, "__MENU_PAGES__": rows, "__TABS__": tabs,
             "__PN__": '<span class="pn" data-noi18n>{} &middot; </span>'.format(num),
             "__HEADING__": p.get("heading", p["title"]), "__SUB__": p.get("sub", ""),
             "__QUICK__": _quick_links()})

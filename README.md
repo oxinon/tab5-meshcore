@@ -11,6 +11,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 | ![Settings of the node](docs/settings.png) | ![Display lock with keypad](docs/lock.png) |
 | ![Radio of the node with its history](docs/radio.png) | ![WiFi on the display](docs/wifi.png) |
 | ![Map](docs/map.png) | ![Upright: clock page and conversation](docs/upright.png) |
+| ![Web interface: messages, PC and phone](docs/web-messages.png) | ![Web interface: contacts, PC and phone](docs/web-contacts.png) |
 
 (Pictures from the simulated node, all names are made up.)
 

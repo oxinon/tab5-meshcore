@@ -1,5 +1,17 @@
 # Changes
 
+## 0.18.0 (2026-12-31)
+
+Web interface:
+
+- Node: overview in tiles like on the display (state, battery, radio, histories of the noise floor and of the channel in use, packets, memory). The
+  fields of the connection, all values and the settings for messages are folded away; the connection is open while the node is not connected.
+- Contacts: a list with a green dot for everybody heard within a day and the star of a favourite. A tap opens the contact with its way, measured
+  values, login and all actions, on the PC beside the list.
+- Messages: a line for every day, web addresses can be clicked, rare actions (QR code, delete) are in a small menu, so that the name is always visible.
+- Phone: the pages are in a bar at the bottom, nothing has to be moved sideways any more. The "back" of the phone returns from a conversation or a
+  contact to its list.
+
 ## 0.17.1 (2026-12-30)
 
 - The on-screen keyboard and the input line of a conversation end at the same height as the tiles, no longer directly above the line.

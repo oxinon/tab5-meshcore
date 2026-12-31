@@ -5,6 +5,8 @@
      mt(label, value, unit, cls)         Tile with a key figure (in <div class="mtgrid">)
      kv(label, value)                    Zeile Bezeichnung / Wert
      trendChart(id, series, every, span) line chart on a <canvas>
+     links(text)                         escaped text whose web addresses can be clicked
+     openView(el), closeView(el, f)      .split of mesh.css: opened on the phone, "back" of the phone closes it again
      headerLoop()                        header every 5 s from /api/status (pages without a request of their own)
    From head.html: $(id), esc(s), fx(v, d, u), fmt(v, d), badge(el, text, kind), pill(text, kind), msg(text). */
 
@@ -89,6 +91,26 @@ function trendChart(id, series, every, span, opt) {
     lx += 30 + g.measureText(sr.name).width;
   });
 }
+
+// Web addresses in a text from outside: everything is escaped, only http and https become links
+function links(text) {
+  let out = '', at = 0;
+  for (const m of String(text).matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    const u = m[0].replace(/[.,;:!?)\]}']+$/, '');
+    out += esc(text.slice(at, m.index)) + '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(u) + '</a>';
+    at = m.index + u.length;
+  }
+  return out + esc(String(text).slice(at));
+}
+
+// List and open entry (.split): on a narrow window the entry replaces the list, the back button of the browser returns to it
+function openView(el) {
+  if (el.classList.contains('open')) return;
+  el.classList.add('open');
+  if (innerWidth <= 760) { history.pushState({view: 1}, ''); scrollTo(0, 0); }
+}
+function closeView(el) { if (history.state && history.state.view) history.back(); else { el.classList.remove('open'); el.dispatchEvent(new Event('viewclosed')); } }
+addEventListener('popstate', () => document.querySelectorAll('.split.open').forEach(el => { el.classList.remove('open'); el.dispatchEvent(new Event('viewclosed')); }));
 
 // Header every 5 s, page content through its own loop
 async function headerLoop() {

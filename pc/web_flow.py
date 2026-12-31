@@ -49,7 +49,8 @@ async def flow(c, g, node, dialogs, errs):
     await g.fill("#n_port", str(node.port))
     await g.click("button[onclick='saveNode()']")
     await g.wait_for_function("/Verbunden/.test(document.querySelector('#n_tab').textContent) && /Büro Node/.test(document.querySelector('#n_tab').textContent)", timeout=15000)
-    assert "869,618 MHz" in await g.inner_text("#n_tab")
+    assert "869,618 MHz" in await g.text_content("#n_tab")
+    assert await g.inner_text("#t_state") == "Verbunden" and "869,618" in await g.inner_text("#t_radio") and "76 %" in await g.inner_text("#t_bat")
     await shot("node")
     # settings of the node
     await g.click("#s_open")
@@ -87,10 +88,11 @@ async def flow(c, g, node, dialogs, errs):
     await shot("msettings")
     await g.set_viewport_size({"width": 1300, "height": 950})
     # channel: add, show key, delete
+    await g.click("#ch_join")
     await g.fill("#ch_name", "#hafen")
     await g.click("button[onclick='addChannel()']")
     await g.wait_for_function("/#hafen/.test(document.querySelector('#ch_tab').textContent)")
-    row = g.locator("#ch_tab tr", has_text="#hafen")
+    row = g.locator("#ch_tab .crow", has_text="#hafen")
     await row.get_by_role("button", name="Schlüssel zeigen").click()
     await g.wait_for_function("(k => document.querySelector('#ch_tab').textContent.includes(k))('%s')" % fake_node.name_key("#hafen").hex())
     await row.get_by_role("button", name="Löschen").click()
@@ -106,7 +108,8 @@ async def flow(c, g, node, dialogs, errs):
     await g.click("#f_find")
     await g.wait_for_function("/2 gefunden/.test(document.querySelector('#f_msg').textContent)", timeout=20000)
     assert "RP-Turm" in await g.inner_text("#f_near") and "9,5 hier, 6,3 dort" in await g.inner_text("#f_near")
-    await g.locator("#f_tab").scroll_into_view_if_needed()
+    assert "2087" in await g.inner_text("#t_pack") and "5 von 350" in await g.inner_text("#t_mem")
+    await g.evaluate("scrollTo(0, 0)")
     await shot("radio")
     # new private channel with its QR code
     await g.goto(B + "/")
@@ -121,6 +124,7 @@ async def flow(c, g, node, dialogs, errs):
     await shot("qr")
     await g.click("dialog button.primary")
     await g.click("#m_list button:has-text('Public')")
+    await g.click("#m_menu summary")
     await g.click("#m_qr")
     await g.wait_for_function("/name=Public&secret=8b3387e9c5cdea6ac9e5edbaa115cd72$/.test(document.querySelector('#sh_link')?.textContent)")
     await g.click("dialog button.primary")
@@ -132,20 +136,29 @@ async def flow(c, g, node, dialogs, errs):
     # delete the channel in its conversation
     await g.goto(B + "/")
     await g.click("#m_list button:has-text('Alice')")
+    await g.wait_for_selector("#m_menu:visible")
+    await g.click("#m_menu summary")
     await g.wait_for_selector("#m_del:visible")
     assert not await g.is_visible("#m_cdel")
     await g.click("#m_list button:has-text('Grillen')")
+    await g.wait_for_function("document.querySelector('#m_name').textContent.includes('Grillen')")
+    await g.click("#m_menu summary")
     await g.wait_for_selector("#m_cdel:visible")
     await shot("channel_buttons")
     await g.click("#m_cdel")
     await g.wait_for_function("!document.querySelector('#m_list').textContent.includes('Grillen')")
-    assert "Grillen" in dialogs[-1] and slot not in node.channels and not await g.is_visible("#m_cdel")
+    assert "Grillen" in dialogs[-1] and slot not in node.channels and not await g.is_visible("#m_menu")
     # messages
     await g.goto(B + "/")
     await g.click("#m_list button:has-text('Public')")
     await g.wait_for_function("/Grüße aus Südstadt, schöne Feiertage 👍/.test(document.querySelector('#m_msgs').textContent)")
     node.incoming(node.channel(0, "<img src=x onerror=alert(1)>: The node is <b>not</b> Connected 1.5", 0))
     await g.wait_for_function("/<b>not<.b> Connected 1.5/.test(document.querySelector('#m_msgs').textContent)")      # shown as text, not translated
+    # web addresses become links, everything else stays text
+    node.incoming(node.channel(0, 'Bastler: https://example.org/a?b=1&c="><img src=x onerror=alert(1)>, javascript:alert(1)', 0))
+    await g.wait_for_function("document.querySelectorAll('#m_msgs a').length === 1")
+    assert await g.get_attribute("#m_msgs a", "href") == "https://example.org/a?b=1&c=" and await g.locator("#m_msgs img").count() == 0
+    assert await g.locator(".mday").count() >= 1
     await g.fill("#m_text", "Moin aus dem Browser")
     await g.press("#m_text", "Enter")
     await g.wait_for_function("/gesendet, 2 Repeater/.test(document.querySelector('.mmsg.own:last-child')?.textContent)")
@@ -157,27 +170,27 @@ async def flow(c, g, node, dialogs, errs):
     assert await g.input_value("#m_text") == "@[Bergfunk] "
     await shot("chat")
     await g.goto(B + "/contacts")
-    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 5")
+    await g.wait_for_function("document.querySelectorAll('#c_tab .crow').length === 5")
     await g.fill("#c_q", "süd")
-    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
+    await g.wait_for_function("document.querySelectorAll('#c_tab .crow').length === 1")
     await shot("contacts")
     # favourites
     await g.fill("#c_q", "")
-    await g.click("#c_tab tr:has-text('Wetter') [data-fav]")
-    await g.wait_for_function("/Wetter/.test(document.querySelector('#c_tab tbody tr').textContent) && document.querySelector('[data-fav]').textContent === '★'")
+    await g.click("#c_tab .crow:has-text('Wetter') [data-fav]")
+    await g.wait_for_function("/Wetter/.test(document.querySelector('#c_tab .crow').textContent) && document.querySelector('[data-fav]').textContent === '★'")
     assert node.flags[4] == 1
     await g.select_option("#c_type", "fav")
-    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
+    await g.wait_for_function("document.querySelectorAll('#c_tab .crow').length === 1")
     await g.click("[data-rkey]")
     await g.click("#r_values")
     await g.wait_for_function("/Luftfeuchte \\(2\\)45.5 %/.test(document.querySelector('#r_tele').textContent)", timeout=8000)
     assert "RP-Turm" in await g.inner_text("#r_way")
     await shot("values")
-    await g.click("[data-fav]")
-    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 0")
+    await g.click("#c_tab [data-fav]")
+    await g.wait_for_function("document.querySelectorAll('#c_tab .crow').length === 0")
     await g.select_option("#c_type", "0")
     # repeater: login, status, console
-    await g.click("#c_tab tr:has-text('RP-Turm') [data-rkey]")
+    await g.click("#c_tab .crow:has-text('RP-Turm') [data-rkey]")
     await g.fill("#r_pw", "geheim")
     await g.press("#r_pw", "Enter")
     await g.wait_for_function("!document.querySelector('#r_con').hidden && !document.querySelector('#r_in').hidden", timeout=8000)
@@ -202,7 +215,7 @@ async def flow(c, g, node, dialogs, errs):
     await g.click("#r_out")
     await g.wait_for_function("!document.querySelector('#r_login').hidden", timeout=8000)
     await g.fill("#c_q", "süd")
-    await g.wait_for_function("document.querySelectorAll('#c_tab tbody tr').length === 1")
+    await g.wait_for_function("document.querySelectorAll('#c_tab .crow').length === 1")
     await g.click("#c_me")
     await g.wait_for_function("/^meshcore:\\/\\/contact\\/add\\?name=.*&public_key=[0-9a-f]{64}&type=1$/.test(document.querySelector('#sh_link')?.textContent)")
     await shot("me")
@@ -222,7 +235,8 @@ async def flow(c, g, node, dialogs, errs):
     assert list(node.keys.values()) == [b"\x5a" * 32]
     for i in node.keys:
         del node.contacts[i]
-    await g.click("#c_tab tr:has-text('Süd') a:has-text('Nachricht')")
+    await g.click("#c_tab .crow:has-text('Süd') [data-rkey]")
+    await g.click("#r_write")
     await g.wait_for_function("/Mast noch größere/.test(document.querySelector('#m_msgs').textContent)")
     await g.fill("#m_text", "Bringe ich mit")
     await g.click("#m_send")
@@ -232,6 +246,7 @@ async def flow(c, g, node, dialogs, errs):
     await g.click("#m_send")
     await g.click("[data-again]", timeout=8000)
     await g.wait_for_function("document.querySelectorAll('.mmsg.own').length === 2")
+    await g.click("#m_menu summary")
     await g.click("#m_del")
     await g.wait_for_function("document.querySelector('#m_msgs').textContent === ''")
     for p in ("/", "/contacts", "/node"):
@@ -239,7 +254,22 @@ async def flow(c, g, node, dialogs, errs):
         await g.goto(B + p)
         await g.wait_for_timeout(700)
         assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
+        assert await g.is_visible(".v2-tabs a[aria-current=page]")
         await shot("m" + (p[1:] or "chat"))
+        row = {"/": "#m_list [data-id]", "/contacts": "#c_tab [data-rkey]"}.get(p)
+        if row:                                                             # the open entry replaces the list, "back" returns to it
+            await g.locator(row).first.click()
+            await g.wait_for_selector(".view .vhead b:visible")
+            assert not await g.locator(row).first.is_visible() and (await g.locator(".view .vhead b").inner_text()).strip()
+            await g.wait_for_timeout(400)
+            assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
+            await shot("mopen" + (p[1:] or "chat"))
+            await g.go_back()
+            await g.wait_for_selector(row)
+            assert g.url == B + p
+            await g.locator(row).first.click()
+            await g.click(".vback:visible")
+            await g.wait_for_selector(row)
     await g.set_viewport_size({"width": 1300, "height": 950})
     # brightness and volume, display lock
     await g.goto(B + "/system")

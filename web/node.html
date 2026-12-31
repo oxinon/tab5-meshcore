@@ -1,6 +1,55 @@
-<!-- Page (app.PAGES "NODE"): connection, channels, settings of the node. GET /api/mesh, /api/app; POST /api/app {node, chat}, /api/node {op}, GET /api/radio. -->
+<!-- Page (app.PAGES "NODE"): overview in tiles, actions, channels, settings of the node, connection. GET /api/mesh, /api/app; POST /api/app {node, chat}, /api/node {op}, GET /api/radio. -->
+<div class="tiles">
+  <div class="ntile"><div class="th"><span id="t_name" data-noi18n>Node</span></div><div class="tv" id="t_state">&ndash;</div><div class="ts" id="t_info" data-noi18n></div><div class="ts" id="t_err" style="color:var(--error)" data-noi18n></div></div>
+  <div class="ntile"><div class="th"><span>Battery</span></div><div class="tv" id="t_bat" data-noi18n>&ndash;</div><div class="meter"><i id="t_batbar" style="width:0"></i></div><div class="ts" id="t_volt" data-noi18n></div></div>
+  <div class="ntile w2"><div class="th"><span>Radio</span></div><div class="trow" id="t_radio" data-noi18n></div><div class="ts" id="t_region" data-noi18n></div></div>
+  <div class="ntile w2"><div class="th"><span>Noise floor (dBm)</span><small>12 h</small></div><canvas id="f_noise"></canvas></div>
+  <div class="ntile w2"><div class="th"><span>Channel in use (%)</span><small>12 h</small></div><canvas id="f_busy"></canvas></div>
+  <div class="ntile w2"><div class="th"><span>Packets</span></div><div id="t_pack"></div></div>
+  <div class="ntile w2"><div class="th"><span>Memory of the node</span></div><div id="t_mem"></div></div>
+</div>
+<div class="cols">
 <div class="card">
-<div class="cardhead"><h2>Connection</h2></div>
+<div class="cardhead"><h2>Actions</h2></div>
+<div class="btns">
+<button type="button" onclick="op({op: 'advert'})">Advert to neighbours</button>
+<button type="button" onclick="op({op: 'advert', flood: true})">Advert to the network</button>
+<button type="button" onclick="op({op: 'trace'})">Trace</button>
+<button type="button" onclick="op({op: 'rescan'})">Reload channels and contacts</button>
+<button type="button" onclick="op({op: 'reconnect'})">Reconnect</button>
+<button type="button" class="danger" onclick="if (confirm(t('Restart the node?'))) op({op: 'reboot'})">Restart node</button>
+</div>
+<div class="hint" id="a_msg" role="status"></div>
+<form onsubmit="runCli(); return false"><label for="cli">Command line of the node (firmware 1.18 or later)</label>
+<div class="btns" style="flex-wrap:nowrap"><input id="cli" maxlength="170" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ver"><button type="submit">Run</button></div></form>
+<pre id="cli_out" data-noi18n style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Repeaters nearby</h2></div>
+<div class="btns"><button type="button" id="f_find" onclick="near()">Search nearby</button> <span id="f_msg" class="muted" role="status"></span></div>
+<div id="f_near" style="margin-top:8px"></div>
+<div class="hint">Repeaters, rooms and sensors that hear this node directly, with the signal in both directions. A repeater answers at most four times in two minutes.</div>
+</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Channels</h2><div class="btns"><button class="primary" type="button" onclick="SHARE.create(poll)">New channel</button></div></div>
+<div id="ch_tab"></div>
+<details style="margin-top:10px"><summary class="muted" id="ch_join" style="cursor:pointer">Join a channel whose name and key you know</summary>
+<div class="row">
+  <div><label for="ch_name">Name</label><input id="ch_name" maxlength="31" placeholder="#hamburg" autocapitalize="none"></div>
+  <div><label for="ch_key">Key (empty = derived from the name)</label><input id="ch_key" maxlength="48" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+</div>
+<div class="hint">Channels without a key of their own can be read by everybody who knows the name. The name Public without a key is the world-wide public channel.</div>
+<button type="button" onclick="addChannel()">Add channel</button>
+</details>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Node settings</h2><div class="btns"><button type="button" class="primary" id="s_open" onclick="SET.toggle()">Settings</button></div></div>
+<div class="hint">Name, position, radio, region, contacts, telemetry and Bluetooth PIN. They are stored on the node, as with the MeshCore app.</div>
+<span id="s_msg" class="muted" role="status"></span>
+<form id="s_form" hidden onsubmit="SET.save(); return false"></form>
+</div>
+<details class="card" id="d_conn"><summary>Connection</summary>
 <div class="row">
   <div><label for="n_via">Connected by</label><select id="n_via" onchange="showVia()"><option value="lan">Network (WiFi firmware)</option><option value="usb">USB-A socket of the Tab5 (USB firmware)</option><option value="bt">Bluetooth</option></select></div>
   <div class="v_lan"><label for="n_host">Address of the node</label><input id="n_host" maxlength="80" placeholder="192.168.1.50" autocapitalize="none" spellcheck="false" data-noi18n></div>
@@ -14,51 +63,13 @@
 <div class="hint v_usb">MeshCore node with the companion firmware for USB, plugged directly into the USB-A socket, without a USB hub. A USB keyboard cannot be used at the same time. The Tab5 supplies the node with power.</div>
 <div class="hint v_old" style="color:var(--serious)">The firmware of this Tab5 is too old for a node at the USB socket, it needs bms6 or later.</div>
 <div class="hint v_lan">MeshCore node with the companion firmware for WiFi, port 5000. It serves only one network client at a time: close the chat on the PC. The phone app over Bluetooth works in parallel.</div>
-<button class="primary" onclick="saveNode()">Save</button> <button type="button" onclick="op({op: 'reconnect'})">Reconnect</button> <span id="n_msg" class="muted"></span>
-<div class="res" style="overflow-x:auto"><table class="data" id="n_tab"><tbody></tbody></table></div>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Node settings</h2></div>
-<div class="hint">Name, position, radio, region, contacts, telemetry and Bluetooth PIN. They are stored on the node, as with the MeshCore app.</div>
-<button type="button" class="primary" id="s_open" onclick="SET.toggle()">Settings</button> <span id="s_msg" class="muted" role="status"></span>
-<form id="s_form" hidden onsubmit="SET.save(); return false"></form>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Channels</h2></div>
-<div class="res" style="overflow-x:auto"><table class="data" id="ch_tab"><tbody></tbody></table></div>
-<button class="primary" type="button" onclick="SHARE.create(poll)">New channel</button>
-<div class="hint">Or join a channel whose name and key you know:</div>
-<div class="row">
-  <div><label for="ch_name">Name</label><input id="ch_name" maxlength="31" placeholder="#hamburg" autocapitalize="none"></div>
-  <div><label for="ch_key">Key (empty = derived from the name)</label><input id="ch_key" maxlength="48" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
-</div>
-<div class="hint">Channels without a key of their own can be read by everybody who knows the name. The name Public without a key is the world-wide public channel.</div>
-<button type="button" onclick="addChannel()">Add channel</button>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Radio</h2></div>
-<div class="res" style="overflow-x:auto"><table class="data" id="f_tab"><tbody></tbody></table></div>
-<div class="row"><div><h3>Noise floor (dBm)</h3><canvas id="f_noise" style="width:100%;height:190px"></canvas></div><div><h3>Channel in use (%)</h3><canvas id="f_busy" style="width:100%;height:190px"></canvas></div></div>
-<div class="hint">The last 12 hours, since the start of the Tab5. The lower the noise floor, the better weak nodes are heard.</div>
-<h3>Repeaters nearby</h3>
-<p><button type="button" id="f_find" onclick="near()">Search nearby</button> <span id="f_msg" class="muted" role="status"></span></p>
-<div class="res" style="overflow-x:auto"><table class="data" id="f_near"><tbody></tbody></table></div>
-<div class="hint">Repeaters, rooms and sensors that hear this node directly, with the signal in both directions. A repeater answers at most four times in two minutes.</div>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Actions</h2></div>
-<button type="button" onclick="op({op: 'advert'})">Advert to neighbours</button>
-<button type="button" onclick="op({op: 'advert', flood: true})">Advert to the network</button>
-<button type="button" onclick="op({op: 'trace'})">Trace</button>
-<button type="button" onclick="op({op: 'rescan'})">Reload channels and contacts</button>
-<button type="button" onclick="if (confirm(t('Restart the node?'))) op({op: 'reboot'})">Restart node</button>
-<div class="hint" id="a_msg" role="status"></div>
-<label for="cli">Command line of the node (firmware 1.18 or later)</label>
-<form class="row" onsubmit="runCli(); return false"><div><input id="cli" maxlength="170" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ver"></div><div><button type="submit">Run</button></div></form>
-<pre id="cli_out" data-noi18n style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0"></pre>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Messages on this device</h2></div>
+<div class="btns" style="margin-top:12px"><button class="primary" onclick="saveNode()">Save</button> <span id="n_msg" class="muted" role="status"></span></div>
+</details>
+<details class="card" id="d_all"><summary>All values</summary>
+<div class="cols" style="margin:0"><table class="data pairs" id="n_tab"><tbody></tbody></table><table class="data pairs" id="f_tab"><tbody></tbody></table></div>
+<div class="hint">The histories show the last 12 hours, since the start of the Tab5. The lower the noise floor, the better weak nodes are heard.</div>
+</details>
+<details class="card" id="d_chat"><summary>Messages on this device</summary>
 <label class="check"><input type="checkbox" id="o_dm"> Sound for direct messages</label>
 <label class="check"><input type="checkbox" id="o_me"> Sound when I am mentioned</label>
 <label class="check"><input type="checkbox" id="o_ch"> Sound for all channel messages</label>
@@ -69,14 +80,16 @@
 </div>
 <div class="hint">The last 100 messages of each chat are kept, not encrypted, in the memory of the Tab5.</div>
 <button class="primary" onclick="saveChat()">Save</button> <span id="o_msg" class="muted"></span>
-</div>
+</details>
 <script>
-let chans = [];
+let chans = [], seen = false;
 const ST = {off: 'No node address set', connecting: 'Connecting', loading: 'Loading channels and contacts', online: 'Connected', lost: 'Not reachable', displaced: 'Another network client is using the node'};
 function show(d) {
   const n = d.node, i = n.info;
   if (online !== null && online !== n.state) radio();
   online = n.state;
+  if (!seen) { seen = true; $('d_conn').open = n.state !== 'online'; }        // connected: these fields are hardly ever needed
+  tiles(n, i);
   const rows = [['Status', t(ST[n.state]) + (n.state === 'lost' ? ' – ' + trServer(n.text) : '')], ['Name', i.name], ['Model', i.model], ['Firmware', [i.firmware, i.build].filter(Boolean).join(', ')],
     ['Battery', n.battery ? fmt(n.battery[0], 2) + ' V' + (n.battery[1] == null ? '' : ', ' + n.battery[1] + ' %') : ''],
     ['Radio', i.freq ? fmt(i.freq, 3) + ' MHz, ' + fmt(i.bw, 1) + ' kHz, SF' + i.sf + ', CR' + i.cr : ''], ['TX power', i.tx_power == null ? '' : t('{n} of {m} dBm', {n: i.tx_power, m: i.max_tx_power})],
@@ -84,9 +97,22 @@ function show(d) {
   document.querySelector('#n_tab tbody').innerHTML = rows.filter(r => r[1] || r[1] === 0).map(r => '<tr><td style="text-align:left">' + esc(t(r[0])) + '</td><td style="text-align:left;overflow-wrap:anywhere" data-noi18n>' + esc(r[1]) + '</td></tr>').join('');
   if (JSON.stringify(chans) !== JSON.stringify(n.channels)) {
     chans = n.channels;
-    document.querySelector('#ch_tab tbody').innerHTML = chans.map((c, k) => '<tr><td>' + c.slot + '</td><td style="text-align:left"><b data-noi18n>' + esc(c.name) + '</b>' + (c.public ? ' <small>' + esc(t('world-wide public channel')) + '</small>' : '') + '<div id="k' + k + '" data-noi18n style="font-family:monospace;overflow-wrap:anywhere"></div></td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" onclick="SHARE.show(chans[' + k + '].id)">' + esc(t('QR code')) + '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="showKey(' + k + ')">' + esc(t('Show key')) +
-      '</button> <button type="button" class="btn btn-ghost btn-sm" onclick="delChannel(' + k + ')">' + esc(t('Delete')) + '</button></td></tr>').join('');
+    $('ch_tab').innerHTML = chans.map((c, k) => '<div class="crow" style="flex-wrap:wrap"><div class="txt" style="min-width:150px"><b data-noi18n>' + esc(c.name) + '</b><small>' + esc(t(c.public ? 'world-wide public channel' : c.name.startsWith('#') ? 'open channel' : 'private channel')) + '</small><small class="key" id="k' + k + '" data-noi18n></small></div>' +
+      '<div class="btns"><button type="button" onclick="SHARE.show(chans[' + k + '].id)">' + esc(t('QR code')) + '</button><button type="button" onclick="showKey(' + k + ')">' + esc(t('Show key')) + '</button><button type="button" class="danger" onclick="delChannel(' + k + ')">' + esc(t('Delete')) + '</button></div></div>').join('');
   }
+}
+const set = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
+function tiles(n, i) {
+  const b = n.battery, pct = b && b[1], meter = (a, m, name) => { const p = m ? a / m * 100 : 0;
+    return '<div class="kv"><span>' + esc(t(name)) + '</span><span data-noi18n>' + esc(m ? t('{n} of {m}', {n: a, m: m}) : a) + '</span></div>' + (m ? '<div class="meter"><i class="' + (p > 95 ? 'bad' : p > 80 ? 'warn' : '') + '" style="width:' + Math.min(100, p) + '%"></i></div>' : ''); };
+  set('t_name', i.name || t('Node')); set('t_state', t(ST[n.state])); $('t_state').className = 'tv ' + (n.state === 'online' ? 'ok' : n.state === 'lost' ? 'bad' : 'warn');
+  set('t_info', [i.model, i.firmware].filter(Boolean).join(' · ')); set('t_err', [n.state === 'lost' ? trServer(n.text) : '', n.store_error ? trServer(n.store_error) : ''].filter(Boolean).join(' '));
+  set('t_bat', pct == null ? (b ? fmt(b[0], 2) + ' V' : '–') : pct + ' %'); set('t_volt', pct == null ? '' : fmt(b[0], 2) + ' V');
+  $('t_batbar').style.width = (pct || 0) + '%'; $('t_batbar').className = pct < 15 ? 'bad' : pct < 30 ? 'warn' : '';
+  const radio = !i.freq ? '<div class="tv">–</div>' : [['MHz', fmt(i.freq, 3)], ['kHz', fmt(i.bw, 1)], ['SF / CR', i.sf + ' / ' + i.cr], ['dBm', i.tx_power]].map(x => '<div><small>' + x[0] + '</small><div class="tv">' + esc(x[1]) + '</div></div>').join('');
+  if ($('t_radio').innerHTML !== radio) $('t_radio').innerHTML = radio;
+  set('t_region', [t('Region') + ' ' + (n.scope || t('none')), n.wifi.ssid ? 'WiFi ' + n.wifi.ssid : ''].filter(Boolean).join(' · '));
+  $('t_mem').innerHTML = meter(n.contacts, i.max_contacts, 'Contacts') + meter(n.channels.length, i.max_channels, 'Channels');
 }
 async function poll() { if (!document.hidden) { try { show(await getJSON('/api/mesh')); } catch (e) { } } }
 // Radio: statistics every 30 s, while a search is running every second
@@ -101,11 +127,13 @@ async function radio() {
     if (d.online && !d.rows.length) wait = 5000;            // just connected, not read yet
     const rows = d.rows.concat(d.tele.map(v => [t(v[0]) + (v[2] > 1 ? ' (' + v[2] + ')' : ''), v[1]]));
     document.querySelector('#f_tab tbody').innerHTML = rows.length ? rows.map(r => line(esc(t(r[0])), esc(r[1]))).join('') : line(esc(t(d.online ? 'Not supported by this firmware' : 'The node is not connected')));
+    const num = k => { const r = d.rows.find(x => x[0] === k); return r ? String(r[1]) : null; };
+    $('t_pack').innerHTML = [['Sent', 'Packets sent'], ['Received', 'Packets received'], ['Errors', 'Receive errors']].map(x => { const v = num(x[1]); return '<div class="kv"><span>' + esc(t(x[0])) + '</span><span data-noi18n>' + esc(v == null ? '–' : v) + '</span></div>'; }).join('');
     [['f_noise', 0, {dec: 0, minSpan: 6}], ['f_busy', 1, {min: 0}]].forEach(x => trendChart(x[0], [{color: cv('--accent'), vals: d.trend.map(v => v && v[x[1]])}], d.every, 43200, x[2]));
     $('f_find').disabled = busy || !d.online;
     if (busy || n.at) $('f_msg').textContent = busy ? t('Searching …') : n.list.length ? t('{n} found', {n: n.list.length}) : t('Nobody has answered.');
-    document.querySelector('#f_near tbody').innerHTML = n.list.map(x => line('<b>' + esc(x[1]) + '</b>', esc(t(TYPES[x[2]] || '?')), esc(x[4]) + ' dBm', 'SNR ' + esc(t('{a} here, {b} there', {a: fmt(x[3], 1), b: fmt(x[5], 1)})),
-      '<a class="btn btn-sm" href="/contacts?open=' + esc(x[0]) + '">' + esc(t('Details')) + '</a>')).join('');
+    $('f_near').innerHTML = n.list.map(x => '<div class="crow"><div class="txt"><b data-noi18n>' + esc(x[1]) + '</b><small data-noi18n>' + esc(t(TYPES[x[2]] || '?') + ' · ' + x[4] + ' dBm · SNR ' + t('{a} here, {b} there', {a: fmt(x[3], 1), b: fmt(x[5], 1)})) + '</small></div>' +
+      '<div class="btns"><a class="btn" href="/contacts?open=' + esc(x[0]) + '">' + esc(t('Details')) + '</a></div></div>').join('');
   } catch (e) { }
   radioTimer = setTimeout(radio, busy ? 1000 : wait);
 }
