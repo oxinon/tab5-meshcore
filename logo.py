@@ -16,16 +16,23 @@ Drawing (draw()):
                    black). The runs are calculated once and cached -> fast afterwards.
 """
 
+import io
+import os
 import struct
 
 PATH = "/flash/logo.bmp"     # on the device; on the PC use_data_dir() sets the path
+# Logo that comes with the program, packed (LGP1). It is shown as long as there is no logo of the user's own.
+# It stays in memory after unpacking: as a BMP it would take 264 KB of the flash, which has little room.
+DEFAULT = "/flash/web/default-logo.lgp"
+_default = None              # unpacked: BMP (bytearray), b"" = missing or damaged
 
 
 def use_data_dir():
     """Take the path from config_store (PC/tests)."""
-    global PATH
+    global PATH, DEFAULT
     import config_store
     PATH = config_store.path("logo.bmp")
+    DEFAULT = __file__.replace("\\", "/").rsplit("/", 1)[0] + "/web/default-logo.lgp"
 
 
 def path():
@@ -51,7 +58,16 @@ PACK_MAGIC = b"LGP1"
 
 
 def unpack(data):
-    """LGP1 -> finished 24 bit BMP (bytearray, from bottom to top). Raises ValueError.
+    """LGP1 -> finished 24 bit BMP in one go, see unpack_steps."""
+    out = None
+    for out in unpack_steps(data):
+        pass
+    return out
+
+
+def unpack_steps(data):
+    """Generator: LGP1 -> finished 24 bit BMP (bytearray, from bottom to top) as the last value, None before
+    (hands over every few lines). Raises ValueError.
     Structure: b"LGP1", width u16, height u16, colours u16 (1-256), palette (R, G, B each),
     then per line (from the top) runs (count 1-255, colour index) until the line is full."""
     if len(data) < 10 or data[:4] != PACK_MAGIC:
@@ -83,9 +99,35 @@ def unpack(data):
                 raise ValueError("packed logo damaged")
             out[o + 3 * x:o + 3 * (x + cnt)] = pal[idx] * cnt
             x += cnt
+        if y & 7 == 7:
+            yield None
     if p != end:
         raise ValueError("packed logo has extra data")
-    return out
+    yield out
+
+
+def default_steps():
+    """Generator: load the logo that comes with the program into memory (once)."""
+    global _default
+    if _default is not None:
+        return
+    out = b""
+    try:
+        with open(DEFAULT, "rb") as f:
+            data = f.read()
+        for out in unpack_steps(data):
+            yield
+    except (OSError, ValueError) as e:
+        print("Logo: default not usable:", e)
+        out = b""
+    _default = out
+
+
+def default_bytes():
+    for _ in default_steps():
+        pass
+    return _default
+
 
 # Counted up at every upload/deletion/saving of settings ->
 # main.display_task then draws the clock page again, caches expire.
@@ -132,10 +174,16 @@ def info_cached():
 
 
 def info(path=None):
-    """Check the logo file -> dict (with "bytes") or None if there is none or it is invalid."""
-    path = path or PATH
+    """Check the logo file -> dict (with "bytes") or None if it is missing or invalid. Without path: the logo to
+    show, i.e. the user's own or else the one that comes with the program ("default": True)."""
+    if path is None:
+        inf = info(PATH)
+        if inf is None and default_bytes():
+            inf = parse_header(_default)
+            inf["bytes"] = len(_default)
+            inf["default"] = True
+        return inf
     try:
-        import os
         size = os.stat(path)[6]
         with open(path, "rb") as f:
             inf = parse_header(f.read(HEADER))
@@ -155,8 +203,11 @@ def position(inf, screen_w):
 def _load_bytes():
     global _cache_key, _cache_bytes
     if _cache_key != ("b", VERSION) or _cache_bytes is None:
-        with open(PATH, "rb") as f:
-            _cache_bytes = f.read()
+        if info_cached().get("default"):
+            _cache_bytes = _default
+        else:
+            with open(PATH, "rb") as f:
+                _cache_bytes = f.read()
         _cache_key = ("b", VERSION)
     return _cache_bytes
 
@@ -168,7 +219,7 @@ def _runs(inf):
         return _cache_runs[1]
     w, h, rb = inf["w"], inf["h"], inf["row_bytes"]
     out = []
-    with open(PATH, "rb") as f:
+    with (io.BytesIO(_default) if inf.get("default") else open(PATH, "rb")) as f:
         f.seek(inf["offset"])
         for r in range(h):
             row = f.read(rb)
@@ -255,7 +306,9 @@ def _blend(inf, bg):
         # (prepare_at_boot) and reuse it afterwards (new logo of the same size, other colour scheme)
         _buf = None
         out = _buf = bytearray(size)
-    if _cache_key == ("b", VERSION) and _cache_bytes is not None and len(_cache_bytes) == size:
+    if inf.get("default"):
+        out[:] = _default
+    elif _cache_key == ("b", VERSION) and _cache_bytes is not None and len(_cache_bytes) == size:
         out[:] = _cache_bytes
     else:
         mv = memoryview(out)

@@ -950,6 +950,25 @@ async def _gate(writer, method, route, path, headers):
     return False
 
 
+def _room_for_logo(size):
+    """The old and the new logo do not fit into the flash of the Tab5 together (264 KB each): then remove the old one
+    first, but only if the new one fits afterwards. Raises ValueError."""
+    try:
+        s = os.statvfs(logo.path().rsplit("/", 1)[0])
+    except (AttributeError, OSError):
+        return
+    free = s[0] * s[3] - 16384                           # leave some room for settings and messages
+    if free >= size:
+        return
+    try:
+        old = os.stat(logo.path())[6]
+    except OSError:
+        old = 0
+    if free + old < size:
+        raise ValueError("Not enough free memory on the device for this logo")
+    os.remove(logo.path())
+
+
 async def _receive_logo(reader, headers, secure=False):
     """Logo from the browser: packed (LGP1, logo.unpack) or a finished BMP. Over HTTPS at most
     logo.UPLOAD_MAX_TLS bytes (receiving more over TLS stopped the Tab5). First receive it completely,
@@ -962,27 +981,34 @@ async def _receive_logo(reader, headers, secure=False):
         raise ValueError("logo upload too small or too large ({} bytes, max {}) - reload the page".format(length, limit))
     data = await reader.readexactly(length)
     if data[:4] == logo.PACK_MAGIC:
-        bmp = logo.unpack(data)
+        bmp = None
+        for bmp in logo.unpack_steps(data):
+            await asyncio.sleep(0)
     elif data[:2] == b"BM":
         bmp = data
     else:
         raise ValueError("not a BMP or packed logo")
     del data
-    tmp = logo.path() + ".tmp"
-    mv = memoryview(bmp)
-    with open(tmp, "wb") as f:
-        for i in range(0, len(bmp), 4096):
-            f.write(mv[i:i + 4096])
-            await asyncio.sleep(0)
-    del mv, bmp
-    inf = logo.info(tmp)
-    if inf is None:
-        try:
-            with open(tmp, "rb") as f:
-                logo.parse_header(f.read(logo.HEADER))   # gives the exact error message
-        finally:
-            os.remove(tmp)
+    inf = logo.parse_header(bmp)                         # check before anything is written: gives the exact error message
+    if len(bmp) < inf["offset"] + inf["row_bytes"] * inf["h"]:
         raise ValueError("BMP data incomplete")
+    inf["bytes"] = len(bmp)
+    tmp = logo.path() + ".tmp"
+    _room_for_logo(len(bmp))
+    mv = memoryview(bmp)
+    try:
+        with open(tmp, "wb") as f:
+            for i in range(0, len(bmp), 4096):
+                f.write(mv[i:i + 4096])
+                await asyncio.sleep(0)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        logo.changed()                                   # the old logo may be gone: show what there is
+        raise ValueError("Not enough free memory on the device for this logo")
+    del mv, bmp
     try:
         os.remove(logo.path())
     except OSError:
@@ -1062,10 +1088,13 @@ async def _serve(reader, writer, method, path, headers, body):
                    "max_upload": logo.UPLOAD_MAX_TLS if writer.secure else logo.MAX_BYTES,
                    "screen_w": 1280, "screen_h": 720, "clock": screens.CLOCK}
             if inf:
-                out.update({"w": inf["w"], "h": inf["h"], "bytes": inf["bytes"]})
+                out.update({"w": inf["w"], "h": inf["h"], "bytes": inf["bytes"], "included": bool(inf.get("default"))})
             await json_response(writer, out)
         elif method == "GET" and route == "/logo.bmp":
-            if logo.info():
+            inf = logo.info_cached()
+            if inf and inf.get("default"):
+                await send(writer, 200, "image/bmp", logo.default_bytes())
+            elif inf:
                 await send_file(writer, "image/bmp", logo.path())
             else:
                 await send(writer, 404, "text/plain", "No logo")
@@ -1080,6 +1109,8 @@ async def _serve(reader, writer, method, path, headers, body):
                 os.remove(logo.path())
             except OSError:
                 pass
+            for _ in logo.default_steps():               # the logo that comes with the program is shown again
+                await asyncio.sleep(0)
             logo.changed()
             await json_response(writer, {"ok": True})
         elif method == "GET" and route == "/api/display-themes":

@@ -6,7 +6,7 @@
 # Files are collected automatically (no list to maintain):
 #   all *.py in the project folder (except boot.py/main.py) -> ROMFS partition (/rom, .mpy, run from flash)
 #   main.py                                              -> /rom/mesh_main.mpy, /flash/main.py is only a starter
-#   web/*.html, web/*.png                                -> /flash/web
+#   web/*.html, web/*.png, web/default-logo.lgp          -> /flash/web (logo shown until the user uploads another)
 #   everything below web/static (CSS/JS also as .gz)     -> /flash/web/static
 # ROMFS: the bytecode is not in the heap, so the garbage collection does not have to search it. The ROMFS is only
 # written again if a module has changed (id in /rom/romfs_id.txt). ROMFS=0: modules as .mpy to /flash.
@@ -115,7 +115,7 @@ else
         put_py "$f" "${f%.py}"; NMOD=$((NMOD + 1))
     done
 fi
-for f in web/*.html web/*.png; do [ -e "$f" ] && cp "$f" "$F/web/"; done
+for f in web/*.html web/*.png web/*.lgp; do [ -e "$f" ] && cp "$f" "$F/web/"; done
 ( cd web/static && find . -type f ! -name "*.gz" ) | sed 's|^\./||' | while read -r f; do
     mkdir -p "$F/web/static/$(dirname "$f")"; cp "web/static/$f" "$F/web/static/$f"
     # CSS/JS also precompressed: the web server sends the .gz if the browser accepts gzip

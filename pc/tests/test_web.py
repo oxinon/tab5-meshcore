@@ -2,6 +2,7 @@
 settings without secrets, colour scheme, logo, clock and display."""
 import gzip
 import json
+import os
 import re
 import struct
 
@@ -209,6 +210,41 @@ def test_logo_upload_and_delete(demo, tmp_path):
     assert st == 400 and logo.info()["w"] == 120                       # the old logo stays
     st, _, body = request("POST", "/api/logo-delete", ck, {})
     assert st == 200 and not (tmp_path / "logo.bmp").exists() and logo.info_cached() is None
+
+
+def test_included_logo_until_the_user_uploads_one(demo, tmp_path, monkeypatch):
+    import logo
+    monkeypatch.setattr(logo, "DEFAULT", os.path.join(webserver.WEB_DIR, "default-logo.lgp"))
+    monkeypatch.setattr(logo, "_default", None)
+    logo.changed()
+    ck = session_cookie()
+    d = json.loads(request("GET", "/api/logo", ck)[2])
+    assert d["present"] and d["included"] and (d["w"], d["h"]) == (627, 140)
+    st, _, body = request("GET", "/logo.bmp", ck)
+    assert st == 200 and body[:2] == b"BM" and len(body) == d["bytes"]
+    assert not (tmp_path / "logo.bmp").exists()                        # takes no room in the flash
+    for bg in (0, 0x101418):                                           # drawn by the firmware and in Python
+        for mode in ("auto", "python"):
+            assert logo.draw(__import__("M5").Lcd, 0, 0, mode, None, bg)
+    assert request("POST", "/api/logo", ck, _bmp(120, 40))[0] == 200
+    d = json.loads(request("GET", "/api/logo", ck)[2])
+    assert d["w"] == 120 and not d["included"]
+    assert request("POST", "/api/logo-delete", ck, {})[0] == 200
+    assert json.loads(request("GET", "/api/logo", ck)[2])["included"]
+    logo.changed()
+
+
+def test_new_logo_when_both_do_not_fit(demo, tmp_path, monkeypatch):
+    import logo
+    ck = session_cookie()
+    assert request("POST", "/api/logo", ck, _bmp(120, 40))[0] == 200
+    size = len(_bmp(120, 40))
+    monkeypatch.setattr(webserver.os, "statvfs", lambda p: (1, 1, 0, 16384 + 100), raising=False)
+    st, _, body = request("POST", "/api/logo", ck, _bmp(200, 40))      # does not even fit without the old one
+    assert st == 400 and "Not enough" in json.loads(body)["msg"] and logo.info()["w"] == 120
+    st, _, body = request("POST", "/api/logo", ck, _bmp(100, 40))      # fits after removing the old one
+    assert st == 200 and logo.info()["w"] == 100 and size > len(_bmp(100, 40))
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []
 
 
 def test_time_from_browser(demo):

@@ -202,7 +202,7 @@ merged onto the background, colours adjusted) and uploaded as a small 24-bit BMP
 background colour of the display colour scheme. The display shows the new logo right away.</div>
 <canvas id="logo_prev" width="1280" height="720" style="width:100%;max-width:640px;display:block;margin-top:8px;border:1px solid var(--border);border-radius:8px;image-rendering:pixelated;background:#000"></canvas>
 <div style="margin-top:10px"><button id="logo_up" class="primary" onclick="logoUpload()" disabled>Upload logo</button>
-<button onclick="logoDelete()">Delete logo</button> <span id="logo_msg" class="muted"></span></div>
+<button id="logo_del" onclick="logoDelete()">Delete own logo</button> <span id="logo_msg" class="muted"></span></div>
 </div>
 
 <div class="card">
@@ -437,12 +437,13 @@ async function logoInfo() {
     if (r.clock) { LOGO_Y0 = r.clock.zone_y0; CLK_PX = r.clock.time_px; CLK_Y = r.clock.time_y; DATE_PX = r.clock.date_px; DATE_Y = r.clock.date_y; }
     if (r.present) {
       badge($('logo_badge'), r.w + ' × ' + r.h + ' px', 'ok');
-      if (!logoImg) $('logo_cur').textContent = t('Current logo on the device: {w} x {h} px ({k} KB).', {w: r.w, h: r.h, k: fmt(r.bytes / 1024, 1)});
+      $('logo_del').hidden = !!r.included;
+      if (!logoImg) $('logo_cur').textContent = r.included ? t('Included logo. Upload your own to replace it.') : t('Current logo on the device: {w} x {h} px ({k} KB).', {w: r.w, h: r.h, k: fmt(r.bytes / 1024, 1)});
       const img = new Image();
       img.onload = () => { logoCurImg = img; logoConvert(); };
       img.src = '/logo.bmp?v=' + Date.now();
     } else {
-      logoCurImg = null;
+      logoCurImg = null; $('logo_del').hidden = true;
       badge($('logo_badge'), 'No logo', '');
       if (!logoImg) $('logo_cur').textContent = t('No logo on the device yet.');
       logoConvert();
@@ -463,7 +464,7 @@ async function logoUpload() {
   } catch (e) { logoMsg(t('Upload failed: {e}', {e: e})); }
 }
 async function logoDelete() {
-  if (!confirm(t('Delete the logo from the device?'))) return;
+  if (!confirm(t('Delete your own logo? The included logo is shown again.'))) return;
   const r = await (await fetch('/api/logo-delete', {method: 'POST'})).json();
   logoMsg(r.ok ? t('Logo deleted.') : t('Failed: {e}', {e: r.msg}));
   logoImg = null; logoBmp = null; $('logo_file').value = ''; $('logo_up').disabled = true;

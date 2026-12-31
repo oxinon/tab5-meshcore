@@ -1,5 +1,11 @@
 # Changes
 
+## 0.20.0 (2026-12-31)
+
+- The clock page shows a logo from the first start on: "THE TECHNICIAN" now comes with the program. Your own logo, uploaded on the page System,
+  replaces it; if you delete yours, the included one is shown again. The logo can still be hidden.
+- Replacing an uploaded logo no longer fails because the old and the new one do not fit into the memory of the Tab5 together.
+
 ## 0.19.0 (2026-12-31)
 
 - Web interface: new page Map with the own node, all contacts that have sent a position and the way to them, as on the display. Move it with the

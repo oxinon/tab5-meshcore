@@ -16,6 +16,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
   What lies on a tile gets `bg=CARD`, input lines `on=CARD`. The fonts of the device are 27, 44 and 52 px high (small, medium, large): fields must not overlap.
   `_card`, `_head`, `_para` are generators (`yield from`): large areas in strips (`_strips`). `pc/tests/test_steps.py` finds steps that take too long.
 - `display_lock.py`: PIN for all pages except the clock. Every change of the page in `main.display_task` goes through `go()`, which asks `gate()`.
+- `logo.py`: the user's own logo is `/flash/logo.bmp`, without it `web/default-logo.lgp` is shown (packed, 14 KB; stays unpacked in memory, a BMP takes 264 KB of the flash).
 - `levels.py`: brightness (also while locked) and volume; `apply()` in the loop of `main.display_task`.
 - `ble_port.py`: Bluetooth (search, pairing with the PIN, connection to a node), used by `mesh_link.BleLink`. Events only remember, the loop does the rest.
   `pc/fake_bluetooth.py` is the radio for tests. The PIN is in `SECRET_KEYS`, no answer contains it.

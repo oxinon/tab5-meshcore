@@ -20,6 +20,9 @@ import wifi_page  # noqa: E402
 import mesh  # noqa: E402
 import ntp_clock  # noqa: E402
 import screens  # noqa: E402
+import logo  # noqa: E402
+
+logo.DEFAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "default-logo.lgp")
 
 OUT = sys.argv[1]
 
