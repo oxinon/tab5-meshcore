@@ -85,10 +85,14 @@ def unpack_steps(data):
     out = bytearray(HEADER + rb * h)
     struct.pack_into("<2sIHHI", out, 0, b"BM", len(out), 0, 0, HEADER)
     struct.pack_into("<IiiHHIIiiII", out, 14, 40, w, h, 1, 24, 0, rb * h, 2835, 2835, 0, 0)
+    # For every slice that is written MicroPython moves everything behind it as well (also with a memoryview). In the
+    # whole picture that took 10 s on the Tab5, so write into a view of one line only.
+    mv = memoryview(out)
     p = 10 + 3 * n
     end = len(data)
     for y in range(h):
         o = HEADER + (h - 1 - y) * rb          # BMP from the bottom
+        line = mv[o:o + rb]
         x = 0
         while x < w:
             if p + 1 >= end:
@@ -97,7 +101,7 @@ def unpack_steps(data):
             p += 2
             if cnt == 0 or x + cnt > w or idx >= n:
                 raise ValueError("packed logo damaged")
-            out[o + 3 * x:o + 3 * (x + cnt)] = pal[idx] * cnt
+            line[3 * x:3 * (x + cnt)] = pal[idx] * cnt
             x += cnt
         if y & 7 == 7:
             yield None

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.20.1 (2026-12-31)
+
+- Fix: without a logo of your own the start took about 10 seconds longer, because unpacking the included logo was very slow on the Tab5. Uploading a
+  logo stopped the display for as long.
+
 ## 0.20.0 (2026-12-31)
 
 - The clock page shows a logo from the first start on: "THE TECHNICIAN" now comes with the program. Your own logo, uploaded on the page System,
