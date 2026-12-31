@@ -12,6 +12,7 @@ network, with an on-screen keyboard. Operated on the display and through a web i
 | ![Radio of the node with its history](docs/radio.png) | ![WiFi on the display](docs/wifi.png) |
 | ![Map](docs/map.png) | ![Upright: clock page and conversation](docs/upright.png) |
 | ![Web interface: messages, PC and phone](docs/web-messages.png) | ![Web interface: contacts, PC and phone](docs/web-contacts.png) |
+| ![Web interface: map with the way to a contact](docs/web-map.png) | |
 
 (Pictures from the simulated node, all names are made up.)
 
@@ -40,6 +41,7 @@ official one of MeshCore or M5Stack.
   The map is [TopPlusOpen](https://gdz.bkg.bund.de/index.php/default/wms-topplusopen-wms-topplus-open.html) of the BKG, © BKG (2026),
   [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html).
   It is loaded from the internet while the page Map is open, so the server of the BKG sees which area is shown. Nothing else is sent.
+  The web interface has the same map; there the browser loads the pictures, not the Tab5.
 - **Contacts:** search, filter by type, start a conversation, reset the route, delete. A note appears when the list of the node is full.
 - **Favourites:** open a contact, then "Favourite". They have a star and come first in the contacts and among the direct messages. The node keeps the mark, so
   the MeshCore app sees it too, and a favourite never has to make room for a new contact.

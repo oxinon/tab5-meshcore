@@ -40,11 +40,12 @@ DEFAULT_CONFIG = {
 FREE_KEYS = ()
 SECRET_KEYS = ("bt_pin",)
 OPEN_GET = ()
-ADMIN_GET = ("/api/repeater", "/api/node", "/api/radio")  # the console may show passwords, the others the position
+ADMIN_GET = ("/api/repeater", "/api/node", "/api/radio", "/api/map")  # the console may show passwords, the others the position
 OPERATOR_POST = ("/api/send", "/api/read", "/api/resend")
 QUICK_LINKS = (("/api/mesh", "Messenger (JSON)"),)
 MAX_BODY = {}
 PAGE = 50                                   # messages or contacts per answer
+MAP_PART, MAP_MAX = 100, 1000               # contacts in one answer of /api/map, and altogether
 LAYOUTS = ("de", "us")
 
 PAGES = [
@@ -56,6 +57,9 @@ PAGES = [
      "title": "Contacts", "sub": "Devices the node has heard", "menu_sub": "Devices the node has heard",
      "icon": '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.6 2.7-5.5 5.5-5.5s4.9 1.9 5.5 5.5"/>'
              '<path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17 14.4c2 .7 3.2 2.4 3.5 5.1"/>'},
+    {"key": "MAP", "path": "/map", "file": "map.html", "assets": ("mesh.css", "map.js"),
+     "title": "Map", "sub": "Own node, contacts and the way to them", "menu_sub": "Contacts with a position",
+     "icon": '<path d="M9 4.5L3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5z"/><path d="M9 4.5v13M15 6.5v13"/>'},
     {"key": "NODE", "path": "/node", "file": "node.html", "assets": ("mesh.css", "share.js"),
      "title": "Node", "sub": "Overview, channels and settings", "menu_sub": "Connection and channels",
      "icon": '<path d="M12 10v10.5M8.5 20.5h7"/><circle cx="12" cy="8" r="1.8"/><path d="M8 12a5.6 5.6 0 0 1 0-8M16 4a5.6 5.6 0 0 1 0 8'
@@ -303,6 +307,11 @@ def _chat_json(cid):
     return out
 
 
+def _degrees(pos):
+    """Millionths of a degree -> [latitude, longitude] or None"""
+    return pos and [pos[0] / 1000000, pos[1] / 1000000]
+
+
 def _node_json():
     i = M.info
     return {"state": M.state, "text": M.text, "battery": M.battery, "scope": M.scope, "wifi": M.wifi, "contacts": len(M.contacts), "full": M.full,
@@ -428,9 +437,19 @@ async def route(method, route, q, body, writer, headers):
                 await ws.json_response(writer, {"ok": False, "msg": "not found on the node"}, status=404)
                 return True
             s = M.repeaters.session(key)
-            await ws.json_response(writer, {"name": M.contacts[key]["name"], "flags": M.contacts[key]["flags"], "seen": M.contacts[key]["seen"], "type": M.contacts[key]["type"], "login": M.repeaters.managed(key), "tele": s["tele"],
+            await ws.json_response(writer, {"name": M.contacts[key]["name"], "flags": M.contacts[key]["flags"], "pos": bool(M.contacts[key].get("pos")), "seen": M.contacts[key]["seen"], "type": M.contacts[key]["type"], "login": M.repeaters.managed(key), "tele": s["tele"],
                                             "tele_at": s["tele_at"], "way": [(h, c and c["name"], sure) for h, c, sure in M.way(key)], "hops": M.contacts[key]["hops"], "role": s["role"], "busy": s["busy"], "ok": s["ok"], "msg": s["text"], "at": s["at"],
                                             "status": M.repeaters.rows(key), "log": s["log"]})
+        elif route == "/api/map":                           # positions in degrees; in parts, so that nothing takes long
+            if q.get("way"):
+                await ws.json_response(writer, {"way": [(h, c and c["name"], sure) for h, c, sure in M.way(q["way"])],
+                                                "points": [_degrees(p) for p in M.way_points(q["way"])]})
+                return True
+            found, start = [c for c in M.contact_list() if c.get("pos")], _num(q, "from")
+            await ws.json_response(writer, {"ver": M.contacts_ver, "all": len(M.contacts), "total": min(len(found), MAP_MAX),
+                                            "me": {"key": M.info.get("key"), "name": M.info.get("name"), "pos": _degrees(M.info.get("pos")), "gps": M.gps},
+                                            "contacts": [[c["key"], c["name"], c["type"]] + _degrees(c["pos"]) + [c["seen"], c["hops"], M.is_fav(c)]
+                                                         for c in found[start:min(start + MAP_PART, MAP_MAX)]]})
         elif route == "/api/radio":                         # statistics, history and the nodes in reach
             n = M.near
             await ws.json_response(writer, {"online": M.online, "at": M.stats.get("at", 0), "rows": repeater.own_rows(M.stats), "tele": M.stats.get("tele") or [],

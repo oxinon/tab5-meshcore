@@ -1,0 +1,50 @@
+<!-- Page (app.PAGES "MAP"): own node, contacts and the way to them (static/map.js, mesh.css). GET /api/map. Link to a contact: /map?key=<key>. -->
+<style>
+.mapbox { position: relative; height: calc(var(--vh) - 296px); min-height: 380px; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--field); }
+.mapbox:fullscreen { height: 100%; border: 0; border-radius: 0; }
+#map { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#map:active { cursor: grabbing; }
+#map:focus-visible { outline-offset: -3px; }
+.mbtns { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.wrap .mbtns button { margin: 0; width: 42px; height: 42px; padding: 0; font-size: 20px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.wrap .mbtns button svg { width: 20px; height: 20px; }
+.mi { position: absolute; left: 10px; bottom: 28px; width: min(340px, calc(100% - 20px)); padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.mi_h { display: flex; align-items: center; gap: 10px; }
+.mi_h b { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi_h small { color: var(--muted); }
+.wrap .mi_h button { margin: 0; padding: 0; width: 30px; min-height: 30px; border-color: transparent; background: none; }
+.mi .kv { padding: 5px 0; } .mi .btns { margin-top: 8px; }
+.msrc { position: absolute; right: 0; bottom: 0; padding: 1px 8px; border-radius: var(--radius-sm) 0 0 0; background: rgba(255, 255, 255, .85); color: #222; font-size: 11px; }
+.msrc a, [data-theme="dark"] .msrc a { color: #1d4f91; }
+.mfail { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 80px); padding: 6px 12px; background: var(--surface); border: 1px solid var(--warn); border-radius: var(--radius-md); font-size: 13px; }
+.mbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wrap .mbar button { margin: 0; min-height: 32px; padding: 4px 12px; border-radius: 20px; font-weight: 500; }
+.wrap .mbar button i { width: 10px; height: 10px; border-radius: 50%; }
+.wrap .mbar button[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+@media (max-width: 760px) {
+  .page-head { display: none; }
+  .mapbox { height: calc(var(--vh) - 300px); min-height: 280px; }
+  .mbar { gap: 6px; } .wrap .mbar button { padding: 4px 9px; gap: 6px; font-size: 12.5px; }
+}
+</style>
+<div class="mbar" id="m_types" role="group" aria-label="Type">
+  <button type="button" data-type="1" aria-pressed="true"><i style="background:#2e7d32"></i><span>Chat</span></button>
+  <button type="button" data-type="2" aria-pressed="true"><i style="background:#c62828"></i><span>Repeater</span></button>
+  <button type="button" data-type="3" aria-pressed="true"><i style="background:#6a1b9a"></i><span>Room</span></button>
+  <button type="button" data-type="4" aria-pressed="true"><i style="background:#00838f"></i><span>Sensor</span></button>
+</div>
+<div class="mapbox" id="m_box">
+  <canvas id="map" tabindex="0" role="application" aria-label="Map, move with the arrow keys, zoom with + and -"></canvas>
+  <div class="mfail" id="m_fail" role="status" hidden>The map cannot be loaded. This browser needs a connection to the internet.</div>
+  <div class="mbtns">
+    <button type="button" onclick="MAP.zoom(1)" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" onclick="MAP.zoom(-1)" title="Zoom out" aria-label="Zoom out">−</button>
+    <button type="button" id="m_me" onclick="MAP.showMe()" title="Own node" aria-label="Own node"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></button>
+    <button type="button" id="m_all" onclick="MAP.showAll()" title="Show all" aria-label="Show all"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="18" cy="16" r="2"/></svg></button>
+    <button type="button" id="m_full" title="Full screen" aria-label="Full screen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  </div>
+  <div class="mi" id="m_info" hidden></div>
+  <div class="msrc"><a href="https://gdz.bkg.bund.de/index.php/default/wms-topplusopen-wms-topplus-open.html" target="_blank" rel="noopener noreferrer" id="m_year" data-noi18n>© BKG</a> <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener noreferrer" data-noi18n>dl-de/by-2-0</a>, <a href="https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_topplusopen.html" target="_blank" rel="noopener noreferrer">data sources</a></div>
+</div>
+<div class="hint"><span id="m_count"></span>. <span>The map pictures come from the server of the BKG, which sees the area shown. Nothing else is sent.</span></div>
+<script>MAP.start(); headerLoop();</script>

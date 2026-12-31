@@ -173,6 +173,13 @@ class Mesh:
             out.append((h, fits[0] if fits else None, len(fits) == 1))
         return out
 
+    def way_points(self, key):
+        """Positions on the way from the own node to a contact, None = position not known"""
+        c = self.contacts.get(key)
+        if c is None or c["hops"] is None:
+            return []
+        return [self.info.get("pos")] + [x and x.get("pos") for _h, x, _s in self.way(key)] + [c.get("pos")]
+
     def contact_list(self, kind=None, query=""):
         """Contacts: favourites first, then the last heard. kind: type, FAV or None, query: part of the name"""
         out = [c for c in self.contacts.values() if kind is None or c["type"] == kind or kind == FAV and self.is_fav(c)]

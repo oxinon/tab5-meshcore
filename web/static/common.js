@@ -5,6 +5,7 @@
      mt(label, value, unit, cls)         Tile with a key figure (in <div class="mtgrid">)
      kv(label, value)                    Zeile Bezeichnung / Wert
      trendChart(id, series, every, span) line chart on a <canvas>
+     age(ts)                             "5 min ago"
      links(text)                         escaped text whose web addresses can be clicked
      openView(el), closeView(el, f)      .split of mesh.css: opened on the phone, "back" of the phone closes it again
      headerLoop()                        header every 5 s from /api/status (pages without a request of their own)
@@ -90,6 +91,13 @@ function trendChart(id, series, every, span, opt) {
     g.fillStyle = cText; g.fillText(sr.name, lx + 18, 15);
     lx += 30 + g.measureText(sr.name).width;
   });
+}
+
+// How long ago (seconds since 1970)
+function age(ts) {
+  if (!ts) return t('never');
+  const s = Date.now() / 1000 - ts;
+  return s < 90 ? t('just now') : s < 5400 ? t('{n} min ago', {n: Math.round(s / 60)}) : s < 172800 ? t('{n} h ago', {n: Math.round(s / 3600)}) : t('{n} days ago', {n: Math.round(s / 86400)});
 }
 
 // Web addresses in a text from outside: everything is escaped, only http and https become links

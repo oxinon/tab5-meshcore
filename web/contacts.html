@@ -33,7 +33,7 @@
 <div class="vbody" id="r_card" hidden>
 <div class="tiles" id="r_tiles"></div>
 <p><span>Way:</span> <span id="r_way" data-noi18n></span></p>
-<div class="btns" style="margin:12px 0"><a class="btn primary" id="r_write">Message</a> <button type="button" id="r_path">Reset route</button> <button type="button" class="danger" id="r_del">Delete</button></div>
+<div class="btns" style="margin:12px 0"><a class="btn primary" id="r_write">Message</a> <a class="btn" id="r_map">On the map</a> <button type="button" id="r_path">Reset route</button> <button type="button" class="danger" id="r_del">Delete</button></div>
 <div class="muted" id="r_msg" role="status"></div>
 <h3>Measured values</h3>
 <table class="data pairs" id="r_tele"><tbody></tbody></table>
@@ -62,11 +62,6 @@
 <script>
 const TYPES = {1: 'Chat', 2: 'Repeater', 3: 'Room', 4: 'Sensor'};
 let rep = null, now = null, list = [], total = 0, ver = null, timer = null, run = 0;
-function age(ts) {
-  if (!ts) return t('never');
-  const s = Date.now() / 1000 - ts;
-  return s < 90 ? t('just now') : s < 5400 ? t('{n} min ago', {n: Math.round(s / 60)}) : s < 172800 ? t('{n} h ago', {n: Math.round(s / 3600)}) : t('{n} days ago', {n: Math.round(s / 86400)});
-}
 const way = c => c.hops == null ? t('no route yet') : c.hops === 0 ? t('direct') : c.hops === 1 ? t('1 hop') : t('{n} hops', {n: c.hops});
 const fresh = c => c.seen && Date.now() / 1000 - c.seen < 86400;
 let shownRows = '';
@@ -107,6 +102,7 @@ function showRep(d) {
   $('r_tiles').innerHTML = [['Type', t(TYPES[d.type] || '?'), ''], ['Route', way(d), ''], ['Last advert', age(d.seen), fresh(d) ? 'ok' : '']].map(x =>
     '<div class="ntile"><div class="th"><span>' + esc(t(x[0])) + '</span></div><div class="tv ' + x[2] + '" style="font-size:18px" data-noi18n>' + esc(x[1]) + '</div></div>').join('');
   $('r_write').hidden = d.type !== 1 && d.type !== 3; $('r_write').href = '/?chat=d-' + rep; $('r_path').hidden = d.hops == null;
+  $('r_map').hidden = !d.pos && !d.way.length; $('r_map').href = '/map?key=' + rep;
   $('r_msg').textContent = d.busy ? t('Waiting for the answer by radio ...') : t(d.msg || '');
   const inside = !!d.role && d.login, admin = d.role === 'admin';
   $('r_way').textContent = d.hops == null ? t('no route yet') : d.hops === 0 ? t('direct') : d.way.map(w => w[1] ? w[1] + (w[2] ? '' : '?') : w[0]).join(' → ');

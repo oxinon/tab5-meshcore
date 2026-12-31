@@ -16,6 +16,18 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
 B = "https://127.0.0.1:8469"
 
 
+def _tile():
+    """A grey map picture with an edge, 256 x 256"""
+    import struct
+    import zlib
+    raw = b"".join(b"\0" + bytes([150 if y == 0 or x == 0 else 205 for x in range(256)]) for y in range(256))
+    part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))  # noqa: E731
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 0, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw)) + part(b"IEND", b"")
+
+
+TILE = _tile()
+
+
 async def flow(c, g, node, dialogs, errs):
     async def shot(name):
         if SHOTS:
@@ -249,12 +261,64 @@ async def flow(c, g, node, dialogs, errs):
     await g.click("#m_menu summary")
     await g.click("#m_del")
     await g.wait_for_function("document.querySelector('#m_msgs').textContent === ''")
-    for p in ("/", "/contacts", "/node"):
+    # map: the pictures come from the test, not from the internet
+    asked = []
+
+    async def tile(r):
+        asked.append(r.request)
+        await r.fulfill(content_type="image/png", body=TILE)
+    await c.route("https://sgx.geodatenzentrum.de/**", tile)
+    await g.goto(B + "/contacts")
+    await g.click("#c_tab .crow:has-text('Wetter') [data-rkey]")
+    await g.click("#r_map:visible")
+    await g.wait_for_selector("#m_info:visible")
+    await g.wait_for_function("MAP.sel && MAP.way && MAP.loaded > 3")
+    assert "RP-Turm" in await g.inner_text("#m_info") and "km" in await g.inner_text("#m_info") and "Sensor" in await g.inner_text("#m_info")
+    assert len(await g.evaluate("MAP.way.points")) == 5
+    assert all("referer" not in x.headers and "cookie" not in x.headers and "/WEBMERCATOR/" in x.url for x in asked)
+    box, z = await g.locator("#map").bounding_box(), await g.evaluate("MAP.z")
+
+    async def at(name):                     # place of a marker on the screen
+        p = await g.evaluate("n => { const c = $('map'), r = c.getBoundingClientRect(), p = MAP.screen(MAP.points().find(x => x.name === n).p); return [r.left + p[0], r.top + p[1]]; }", name)
+        return p
+    await g.click("#m_all")
+    await g.wait_for_timeout(200)
+    await g.mouse.click(*await at("Alice"))
+    await g.wait_for_function("/Alice/.test($('m_info').textContent) && MAP.way")
+    a = await at("Alice")
+    await g.mouse.move(box["x"] + 300, box["y"] + 200)
+    await g.mouse.down()
+    await g.mouse.move(box["x"] + 400, box["y"] + 250, steps=5)
+    await g.mouse.up()
+    b = await at("Alice")
+    assert abs(b[0] - a[0] - 100) < 2 and abs(b[1] - a[1] - 50) < 2 and "Alice" in await g.inner_text("#m_info")      # moved, still selected
+    z = await g.evaluate("MAP.z")
+    await g.mouse.move(*b)
+    await g.mouse.wheel(0, -300)
+    await g.wait_for_function("z => MAP.z > z + .9", arg=z)
+    e = await at("Alice")
+    assert abs(e[0] - b[0]) < 2 and abs(e[1] - b[1]) < 2                    # the place under the mouse stays
+    await g.click("[data-type='1']")
+    assert not await g.evaluate("MAP.points().some(x => x.type === 1)")
+    await g.click("[data-type='1']")
+    await g.click("#m_me")
+    await g.wait_for_timeout(300)
+    await g.mouse.click(*await at("Büro Node"))
+    await g.wait_for_function("/Dieser Node/.test($('m_info').textContent)")
+    await shot("map")
+    await g.focus("#map")
+    await g.press("#map", "Escape")
+    assert await g.is_hidden("#m_info")
+    for p in ("/", "/contacts", "/map", "/node"):
         await g.set_viewport_size({"width": 390, "height": 840})
         await g.goto(B + p)
         await g.wait_for_timeout(700)
         assert await g.evaluate("document.documentElement.scrollWidth") <= 391, p
-        assert await g.is_visible(".v2-tabs a[aria-current=page]")
+        for y in (0, 99999):                                                # header and bar stay on the screen, wherever the page is
+            await g.evaluate("y => scrollTo(0, y)", y)
+            r = await g.evaluate("[document.querySelector('.v2-tabs').getBoundingClientRect().bottom, document.querySelector('.v2-head').getBoundingClientRect().top]")
+            assert abs(r[0] - 840) < 2 and abs(r[1]) < 2, (p, y, r)
+        await g.evaluate("scrollTo(0, 0)")
         await shot("m" + (p[1:] or "chat"))
         row = {"/": "#m_list [data-id]", "/contacts": "#c_tab [data-rkey]"}.get(p)
         if row:                                                             # the open entry replaces the list, "back" returns to it
@@ -297,7 +361,7 @@ async def flow(c, g, node, dialogs, errs):
     await g.locator("#k_badge").scroll_into_view_if_needed()
     await shot("lock")
     assert not re.search(r"\b(?:the|lock|repeat)\b", await g.evaluate("document.querySelector('#k_on').closest('.card').innerText"), re.I)
-    for p in ("/", "/contacts", "/node", "/system"):                        # everything translated?
+    for p in ("/", "/contacts", "/map", "/node", "/system"):                        # everything translated?
         await g.goto(B + p)
         await g.wait_for_timeout(500)
         text = await g.inner_text("main")

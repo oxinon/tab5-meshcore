@@ -1768,12 +1768,7 @@ def _via(key):
 
 
 def _points(key):
-    """Positions on the way from the own node to a contact, None = position not known"""
-    M = app.M
-    c = M.contacts.get(key)
-    if c is None or c["hops"] is None:
-        return []
-    return [M.info.get("pos")] + [x and x.get("pos") for _h, x, _s in M.way(key)] + [c.get("pos")]
+    return app.M.way_points(key)
 
 
 def _contact_actions(c):

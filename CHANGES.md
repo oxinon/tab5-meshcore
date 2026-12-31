@@ -1,5 +1,12 @@
 # Changes
 
+## 0.19.0 (2026-12-31)
+
+- Web interface: new page Map with the own node, all contacts that have sent a position and the way to them, as on the display. Move it with the
+  mouse or a finger, zoom with the wheel, two fingers or the buttons, full screen. The kinds of contacts can be switched off. A tap on a marker shows
+  route, last advert and distance. A contact has a button "On the map". The browser loads the map pictures itself, from the same server as the display.
+- Phone: the bar at the bottom and the header now stay on the screen on long pages as well.
+
 ## 0.18.0 (2026-12-31)
 
 Web interface:

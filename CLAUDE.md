@@ -27,7 +27,7 @@ of the messenger follows our MeshCore chat for the PC. Firmware: https://github.
   `qr.py`: QR codes, drawn on the display and sent to the browser (`web/static/share.js`).
   `tiles.py`: positions and map tiles (one TLS connection, small pieces, only while the page Map wants them); drawing one takes about 24 ms.
   `scanner.py`: reads QR codes with the camera; the only place where the loop may be held up longer (a search takes up to about 240 ms, only while the page is open).
-- `web/chat.html` + `static/chat.js`, `web/contacts.html`, `web/node.html`; German in `lang/de-app.js` (`T`: pages, `S`: texts of the server).
+- `web/chat.html` + `static/chat.js`, `web/contacts.html`, `web/node.html`, `web/map.html` + `static/map.js` (drawn on a canvas, data from `/api/map`); German in `lang/de-app.js` (`T`: pages, `S`: texts of the server).
   `static/mesh.css`: tiles (`.ntile`), rows, list and open entry (`.split`, opened and closed with `openView`/`closeView`, so that "back" works on the phone).
 - `pc/fake_node.py`: simulated node for all tests. All other modules are system.
 - Changed in the system part compared with Tab5 Home: `screens.status_bar` shows `app.bar_note()`, `screens.resumable()` (pages whose refresh may

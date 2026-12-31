@@ -12,7 +12,7 @@ import fake_tiles
 import mesh_proto as P
 import screens
 import tiles
-from test_app import keys, loaded, render, tap  # noqa: F401
+from test_app import api, keys, loaded, render, tap  # noqa: F401
 
 BERLIN = (52520000, 13405000)
 
@@ -207,3 +207,20 @@ def test_many_contacts(loaded):  # noqa: F811
     assert len(A._positions()) == A.M_MAX + 1 and 5 < len(names) < 120
     assert "504 of 505 contacts have sent a position" in tx
     assert app.M is m
+
+
+def test_api_for_the_browser(loaded):  # noqa: F811
+    """GET /api/map: positions in degrees, the way with its positions; only for administrators"""
+    _cfg, m = loaded[:2]
+    st, d = api("GET", "/api/map")
+    with_pos = [c for c in m.contacts.values() if c.get("pos")]
+    assert st == 200 and d["total"] == len(with_pos) == len(d["contacts"]) and d["all"] == len(m.contacts)
+    assert d["me"]["pos"] == [52.52, 13.405] and d["me"]["name"] == m.info["name"]
+    alice = next(c for c in d["contacts"] if c[1] == "Alice")
+    assert alice[2:5] == [1, 52.53, 13.38] and len(alice) == 8
+    assert api("GET", "/api/map?from=%d" % d["total"])[1]["contacts"] == []
+    sensor = next(k for k, c in m.contacts.items() if c["name"] == "Wetter Dach")
+    w = api("GET", "/api/map?way=" + sensor)[1]
+    assert len(w["points"]) == 5 and w["points"][0] == [52.52, 13.405] and [x[1] for x in w["way"]][0]
+    assert api("GET", "/api/map?way=" + "ab" * 32)[1] == {"way": [], "points": []}
+    assert "/api/map" in app.ADMIN_GET
